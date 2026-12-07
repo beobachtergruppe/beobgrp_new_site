@@ -166,6 +166,40 @@ $title-bottom-padding: 0.2em;
   border-radius: 0.5rem;
 }
 
+.blog-list-column > .blog-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.blog-list-column .blog-list__item {
+  margin-bottom: 0;
+}
+
+.blog-list-column--2-2 > .blog-list,
+.blog-list-column--4-2 > .blog-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.blog-list-column--4-4 > .blog-list {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media screen and (min-width: 769px) {
+  .blog-list-column--2-1 > .blog-list,
+  .blog-list-column--2-2 > .blog-list,
+  .blog-list-column--4-1 > .blog-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media screen and (min-width: 1024px) {
+  .blog-list-column--4-1 > .blog-list,
+  .blog-list-column--4-2 > .blog-list,
+  .blog-list-column--4-4 > .blog-list {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .blog-list__header {
   margin-bottom: 0.75rem;
 }

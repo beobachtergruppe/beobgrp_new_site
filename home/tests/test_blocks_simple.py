@@ -180,7 +180,7 @@ class BlogListBlockTests(TestCase):
         self.assertIn("blog_list", body_block.child_blocks)
         self.assertIn("blog_list", multi_column.child_blocks["content"].child_blocks)
 
-    def test_blog_list_renders_when_nested_in_multi_column(self):
+    def test_blog_list_cards_flow_across_multi_column_layout(self):
         root_page = Page.get_first_root_node()
         parent_page = root_page.add_child(
             instance=HomePage(
@@ -190,7 +190,7 @@ class BlogListBlockTests(TestCase):
                     (
                         "multi_column",
                         {
-                            "max_columns": "1",
+                            "max_columns": "2",
                             "min_columns": "1",
                             "width": "full",
                             "content": [
@@ -201,22 +201,28 @@ class BlogListBlockTests(TestCase):
                 ],
             )
         )
-        child_page = HomePage(
-            title="Nested story",
-            slug="nested-story",
-            body=[("paragraph", "<p>A nested excerpt</p>")],
-        )
-        parent_page.add_child(instance=child_page)
-        child_page.live = True
-        child_page.save()
+        now = timezone.now()
+        for index in range(3):
+            child_page = HomePage(
+                title=f"Nested story {index + 1}",
+                slug=f"nested-story-{index + 1}",
+                body=[("paragraph", f"<p>Nested excerpt {index + 1}</p>")],
+            )
+            parent_page.add_child(instance=child_page)
+            child_page.live = True
+            child_page.first_published_at = now + timedelta(days=index)
+            child_page.save()
 
         rendered = Template("{% load wagtailcore_tags %}{% include_block page.body %}").render(
             Context({"page": parent_page})
         )
 
-        self.assertIn("Nested story", rendered)
-        self.assertIn("A nested excerpt", rendered)
+        self.assertIn("blog-list-column--2-1", rendered)
+        self.assertIn("Nested story 3", rendered)
+        self.assertIn("Nested excerpt 1", rendered)
         self.assertIn("Weiterlesen", rendered)
+        self.assertLess(rendered.index("Nested story 3"), rendered.index("Nested story 2"))
+        self.assertLess(rendered.index("Nested story 2"), rendered.index("Nested story 1"))
 
     def test_excerpt_length_is_limited_to_200_characters(self):
         excerpt_length = BlogListBlock().child_blocks["excerpt_length"]
