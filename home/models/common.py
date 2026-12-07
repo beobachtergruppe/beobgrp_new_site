@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from html import unescape
 from typing import TYPE_CHECKING
 
@@ -281,10 +282,15 @@ class VideoWithCaptionBlock(StructBlock):
         template = "blocks/video_with_caption.html"
 
 
+_HEADING_HTML_RE = re.compile(r"<h[1-6]\b[^>]*>.*?</h[1-6]>", re.IGNORECASE | re.DOTALL)
+
+
 def _plain_text(value) -> str:
     if value is None:
         return ""
-    text = unescape(strip_tags(str(value))).replace("\xa0", " ")
+    # Rich-text headings (e.g. h4 inside a paragraph) must not leak into previews.
+    html = _HEADING_HTML_RE.sub(" ", str(value))
+    text = unescape(strip_tags(html)).replace("\xa0", " ")
     return " ".join(text.split())
 
 
@@ -305,21 +311,32 @@ def _first_stream_image(stream_value):
     return None
 
 
-def _stream_text(stream_value) -> str:
+def _first_stream_text(stream_value, block_types: set[str]) -> str:
+    for block in stream_value or []:
+        block_type = getattr(block, "block_type", None)
+        value = getattr(block, "value", None)
+        if block_type in block_types:
+            text = _plain_text(value)
+            if text:
+                return text
+        elif block_type == "multi_column" and value:
+            text = _first_stream_text(value.get("content", []), block_types)
+            if text:
+                return text
+    return ""
+
+
+def _stream_caption_text(stream_value) -> str:
     text_parts = []
     for block in stream_value or []:
         block_type = getattr(block, "block_type", None)
         value = getattr(block, "value", None)
-        if block_type in {"h1", "h2", "h3", "paragraph"}:
-            text = _plain_text(value)
-            if text:
-                text_parts.append(text)
-        elif block_type in {"image_with_caption", "video_with_caption"} and value:
+        if block_type in {"image_with_caption", "video_with_caption"} and value:
             text = _plain_text(value.get("caption"))
             if text:
                 text_parts.append(text)
         elif block_type == "multi_column" and value:
-            text = _stream_text(value.get("content", []))
+            text = _stream_caption_text(value.get("content", []))
             if text:
                 text_parts.append(text)
     return " ".join(text_parts)
@@ -336,8 +353,14 @@ def _page_preview_image(page):
     return None
 
 
+def _page_preview_title(page) -> str:
+    body = getattr(page, "body", None)
+    return _first_stream_text(body, {"h1", "h2", "h3"}) or page.title
+
+
 def _page_preview_text(page) -> str:
-    text = _stream_text(getattr(page, "body", None))
+    body = getattr(page, "body", None)
+    text = _first_stream_text(body, {"paragraph"}) or _stream_caption_text(body)
     if text:
         return text
     for field_name in ("abstract", "description"):
@@ -395,6 +418,7 @@ class BlogListBlock(StructBlock):
             entries.append(
                 {
                     "page": page,
+                    "title": _page_preview_title(page),
                     "image": _page_preview_image(page),
                     "excerpt": excerpt,
                     "is_truncated": is_truncated,

@@ -20,6 +20,7 @@ from home.models.common import (
     VideoWithCaptionBlock,
     _page_preview_image,
     _page_preview_text,
+    _page_preview_title,
 )
 
 
@@ -96,6 +97,58 @@ class BlogListBlockTests(TestCase):
         )
 
         self.assertIs(_page_preview_image(page), sidebar_icon)
+
+    def test_first_heading_is_title_and_headings_are_excluded_from_excerpt(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[
+                SimpleNamespace(block_type="h2", value="First heading"),
+                SimpleNamespace(block_type="h1", value="Later heading"),
+                SimpleNamespace(
+                    block_type="paragraph",
+                    value="<h4>Inline subheading</h4><p>First paragraph</p>",
+                ),
+                SimpleNamespace(block_type="paragraph", value="<p>Second paragraph</p>"),
+            ],
+        )
+
+        self.assertEqual(_page_preview_title(page), "First heading")
+        self.assertEqual(_page_preview_text(page), "First paragraph")
+
+    def test_heading_inside_multi_column_is_used_for_title(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[
+                SimpleNamespace(
+                    block_type="multi_column",
+                    value={
+                        "content": [
+                            SimpleNamespace(block_type="h3", value="Nested heading"),
+                        ]
+                    },
+                )
+            ],
+        )
+
+        self.assertEqual(_page_preview_title(page), "Nested heading")
+
+    def test_page_title_is_used_when_body_has_no_heading(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[SimpleNamespace(block_type="paragraph", value="<p>Only text</p>")],
+        )
+
+        self.assertEqual(_page_preview_title(page), "Page title")
+
+    def test_empty_paragraphs_are_skipped_for_excerpt(self):
+        page = SimpleNamespace(
+            body=[
+                SimpleNamespace(block_type="paragraph", value="<p> </p>"),
+                SimpleNamespace(block_type="paragraph", value="<p>Real text</p>"),
+            ],
+        )
+
+        self.assertEqual(_page_preview_text(page), "Real text")
 
     def test_only_homepage_exposes_publication_date_in_promote_tab(self):
         self.assertIsNotNone(HomePage._meta.get_field("publication_date"))
