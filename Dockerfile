@@ -47,31 +47,32 @@ EXPOSE 8000 8001
 ENV PYTHONUNBUFFERED=1
 
 # Install system packages required by Wagtail and Django.
-# Package versions are pinned to major.minor in Debian bookworm (Debian 12), so security updates still apply.
+# Let Debian Bookworm select compatible package versions and security updates.
 RUN apt-get update --yes --quiet && apt-get install --yes --quiet --no-install-recommends \
-    build-essential=12.9* \
-    libpq-dev=15.19* \
-    libjpeg62-turbo-dev=1:2.1* \
-    zlib1g-dev=1:1.2* \
-    libwebp-dev=1.2* \
-    pkg-config=1.8* \
-    python3-dev=3.11* \
-    lsb-release=12.0* \
-    nodejs=18.20* \
-    npm=9.2* \
-    curl=7.88* \
-    ca-certificates=2025* \
-    gosu=1.14*
+    build-essential \
+    libpq-dev \
+    libjpeg62-turbo-dev \
+    zlib1g-dev \
+    libwebp-dev \
+    pkg-config \
+    python3-dev \
+    lsb-release \
+    nodejs \
+    npm \
+    curl \
+    ca-certificates \
+    gosu
 
-# Install Postgres 16 from a dedicated repository
+# Install the PostgreSQL 16 client from a dedicated repository. The package name
+# constrains the major version while allowing compatible updates within that release.
 COPY dpdg.list /etc/apt/sources.list.d/
 RUN install -d /usr/share/postgresql-common/pgdg && \
     curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc && \
     apt-get update && \
-    apt-get install -y postgresql-client-16=16.15*
+    apt-get install -y --no-install-recommends postgresql-client-16
 
 # Install the german locale
-RUN apt-get update && apt-get install -y locales=2.36* \
+RUN apt-get update && apt-get install -y --no-install-recommends locales \
     && sed -i '/de_DE.UTF-8/s/^# //g' /etc/locale.gen \
     && locale-gen de_DE.UTF-8
 ENV LANG=de_DE.UTF-8
