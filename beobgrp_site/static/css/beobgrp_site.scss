@@ -160,6 +160,8 @@ $title-bottom-padding: 0.2em;
 }
 
 .blog-list__item {
+  display: flex;
+  flex-direction: column;
   padding: 0.5rem;
   margin-bottom: 1rem;
   background-color: $content-background-color;
@@ -210,6 +212,7 @@ $title-bottom-padding: 0.2em;
 
 .blog-list__body {
   display: flex;
+  flex: 1;
   align-items: stretch;
   gap: 1rem;
 }
