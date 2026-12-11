@@ -1,6 +1,10 @@
 {% load wagtailcore_tags %}
 {% for item in value.content %}
-    {% if value.max_columns == "1" %}
+    {% if item.block_type == "blog_list" %}
+        <div class="column is-full blog-list-column blog-list-column--{{ value.max_columns }}-{{ value.min_columns }}">
+            {% include_block item %}
+        </div>
+    {% elif value.max_columns == "1" %}
         <div class="column is-full-mobile">
             {% include_block item %}
         </div>

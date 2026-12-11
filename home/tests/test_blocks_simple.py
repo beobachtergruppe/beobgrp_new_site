@@ -20,6 +20,7 @@ from home.models.common import (
     VideoWithCaptionBlock,
     _page_preview_image,
     _page_preview_text,
+    _page_preview_title,
 )
 
 
@@ -97,6 +98,58 @@ class BlogListBlockTests(TestCase):
 
         self.assertIs(_page_preview_image(page), sidebar_icon)
 
+    def test_first_heading_is_title_and_headings_are_excluded_from_excerpt(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[
+                SimpleNamespace(block_type="h2", value="First heading"),
+                SimpleNamespace(block_type="h1", value="Later heading"),
+                SimpleNamespace(
+                    block_type="paragraph",
+                    value="<h4>Inline subheading</h4><p>First paragraph</p>",
+                ),
+                SimpleNamespace(block_type="paragraph", value="<p>Second paragraph</p>"),
+            ],
+        )
+
+        self.assertEqual(_page_preview_title(page), "First heading")
+        self.assertEqual(_page_preview_text(page), "First paragraph")
+
+    def test_heading_inside_multi_column_is_used_for_title(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[
+                SimpleNamespace(
+                    block_type="multi_column",
+                    value={
+                        "content": [
+                            SimpleNamespace(block_type="h3", value="Nested heading"),
+                        ]
+                    },
+                )
+            ],
+        )
+
+        self.assertEqual(_page_preview_title(page), "Nested heading")
+
+    def test_page_title_is_used_when_body_has_no_heading(self):
+        page = SimpleNamespace(
+            title="Page title",
+            body=[SimpleNamespace(block_type="paragraph", value="<p>Only text</p>")],
+        )
+
+        self.assertEqual(_page_preview_title(page), "Page title")
+
+    def test_empty_paragraphs_are_skipped_for_excerpt(self):
+        page = SimpleNamespace(
+            body=[
+                SimpleNamespace(block_type="paragraph", value="<p> </p>"),
+                SimpleNamespace(block_type="paragraph", value="<p>Real text</p>"),
+            ],
+        )
+
+        self.assertEqual(_page_preview_text(page), "Real text")
+
     def test_only_homepage_exposes_publication_date_in_promote_tab(self):
         self.assertIsNotNone(HomePage._meta.get_field("publication_date"))
         self.assertIn(
@@ -127,7 +180,7 @@ class BlogListBlockTests(TestCase):
         self.assertIn("blog_list", body_block.child_blocks)
         self.assertIn("blog_list", multi_column.child_blocks["content"].child_blocks)
 
-    def test_blog_list_renders_when_nested_in_multi_column(self):
+    def test_blog_list_cards_flow_across_multi_column_layout(self):
         root_page = Page.get_first_root_node()
         parent_page = root_page.add_child(
             instance=HomePage(
@@ -137,7 +190,7 @@ class BlogListBlockTests(TestCase):
                     (
                         "multi_column",
                         {
-                            "max_columns": "1",
+                            "max_columns": "2",
                             "min_columns": "1",
                             "width": "full",
                             "content": [
@@ -148,22 +201,28 @@ class BlogListBlockTests(TestCase):
                 ],
             )
         )
-        child_page = HomePage(
-            title="Nested story",
-            slug="nested-story",
-            body=[("paragraph", "<p>A nested excerpt</p>")],
-        )
-        parent_page.add_child(instance=child_page)
-        child_page.live = True
-        child_page.save()
+        now = timezone.now()
+        for index in range(3):
+            child_page = HomePage(
+                title=f"Nested story {index + 1}",
+                slug=f"nested-story-{index + 1}",
+                body=[("paragraph", f"<p>Nested excerpt {index + 1}</p>")],
+            )
+            parent_page.add_child(instance=child_page)
+            child_page.live = True
+            child_page.first_published_at = now + timedelta(days=index)
+            child_page.save()
 
         rendered = Template("{% load wagtailcore_tags %}{% include_block page.body %}").render(
             Context({"page": parent_page})
         )
 
-        self.assertIn("Nested story", rendered)
-        self.assertIn("A nested excerpt", rendered)
+        self.assertIn("blog-list-column--2-1", rendered)
+        self.assertIn("Nested story 3", rendered)
+        self.assertIn("Nested excerpt 1", rendered)
         self.assertIn("Weiterlesen", rendered)
+        self.assertLess(rendered.index("Nested story 3"), rendered.index("Nested story 2"))
+        self.assertLess(rendered.index("Nested story 2"), rendered.index("Nested story 1"))
 
     def test_excerpt_length_is_limited_to_200_characters(self):
         excerpt_length = BlogListBlock().child_blocks["excerpt_length"]
