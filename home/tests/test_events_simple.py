@@ -2,14 +2,17 @@
 Simplified tests for EventPage and SingleEvent models
 """
 
+import json
 from datetime import datetime, timedelta
 
+from django.core.exceptions import ValidationError
+from django.forms import modelform_factory
 from django.test import TestCase
 from django.utils.timezone import make_aware
 from wagtail.rich_text import RichText
 
 from home.models import EventPage, EventTypes, SingleEvent
-from home.models.events import _get_rich_text_plain_text
+from home.models.events import SingleEventForm, _get_rich_text_plain_text
 
 
 class EventPageSimpleTests(TestCase):
@@ -115,3 +118,136 @@ class SingleEventSimpleTests(TestCase):
     def test_rich_text_plain_text_treats_markup_only_as_empty(self):
         """Test that markup-only rich text does not count as content."""
         self.assertEqual(_get_rich_text_plain_text("<p><br></p>"), "")
+
+    def test_overlong_title_and_missing_start_time_are_form_errors(self):
+        """Invalid form values should not make model cleaning raise ValueError."""
+        form_class = modelform_factory(
+            SingleEvent,
+            form=SingleEventForm,
+            fields=("event_type", "start_time", "event_title", "referent", "abstract"),
+        )
+        form = form_class(
+            data={
+                "event_type": EventTypes.TALK,
+                "start_time": "",
+                "event_title": "a" * 81,
+                "referent": "Speaker",
+                "abstract": json.dumps(
+                    {
+                        "blocks": [
+                            {
+                                "key": "1",
+                                "text": "Abstract",
+                                "type": "unstyled",
+                                "depth": 0,
+                                "inlineStyleRanges": [],
+                                "entityRanges": [],
+                                "data": {},
+                            }
+                        ],
+                        "entityMap": {},
+                    }
+                ),
+            },
+            instance=SingleEvent(),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["event_title"],
+            [f"Titel darf maximal {80} Zeichen lang sein."],
+        )
+        self.assertIn("start_time", form.errors)
+
+    def test_overlong_abstract_is_a_form_error(self):
+        """Abstract length is checked against visible text, without truncating it."""
+        form_class = modelform_factory(
+            SingleEvent,
+            form=SingleEventForm,
+            fields=("event_type", "start_time", "event_title", "referent", "abstract"),
+        )
+        form = form_class(
+            data={
+                "event_type": EventTypes.TALK,
+                "start_time": "",
+                "event_title": "Test event",
+                "referent": "Speaker",
+                "abstract": json.dumps(
+                    {
+                        "blocks": [
+                            {
+                                "key": "1",
+                                "text": "a" * 601,
+                                "type": "unstyled",
+                                "depth": 0,
+                                "inlineStyleRanges": [],
+                                "entityRanges": [],
+                                "data": {},
+                            }
+                        ],
+                        "entityMap": {},
+                    }
+                ),
+            },
+            instance=SingleEvent(),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["abstract"],
+            ["Zusammenfassung darf maximal 600 Zeichen lang sein."],
+        )
+        self.assertIn("start_time", form.errors)
+
+    def test_abstract_length_limit_ignores_formatting(self):
+        """Rich-text formatting does not count towards the abstract limit."""
+        form_class = modelform_factory(
+            SingleEvent,
+            form=SingleEventForm,
+            fields=("event_type", "start_time", "event_title", "referent", "abstract"),
+        )
+        text = "a" * 600
+        form = form_class(
+            data={
+                "event_type": EventTypes.TALK,
+                "start_time": "",
+                "event_title": "Test event",
+                "referent": "Speaker",
+                "abstract": json.dumps(
+                    {
+                        "blocks": [
+                            {
+                                "key": "1",
+                                "text": text,
+                                "type": "unstyled",
+                                "depth": 0,
+                                "inlineStyleRanges": [
+                                    {"offset": 0, "length": len(text), "style": "BOLD"}
+                                ],
+                                "entityRanges": [],
+                                "data": {},
+                            }
+                        ],
+                        "entityMap": {},
+                    }
+                ),
+            },
+            instance=SingleEvent(),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertNotIn("abstract", form.errors)
+
+    def test_model_clean_does_not_raise_for_missing_start_time(self):
+        """Missing start_time should remain a Django validation error."""
+        event = SingleEvent(
+            title="Test event",
+            slug="test-event",
+            event_title="Test event",
+            event_type=EventTypes.TALK,
+        )
+
+        with self.assertRaises(ValidationError) as context:
+            event.full_clean()
+
+        self.assertIn("start_time", context.exception.error_dict)

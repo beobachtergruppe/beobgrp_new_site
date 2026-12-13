@@ -2,10 +2,11 @@ import hashlib
 import logging
 import textwrap
 from copy import deepcopy
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import cached_property
 from html import unescape
 
+from django.core.validators import MaxLengthValidator
 from django.db import models
 from django.db.models import TextChoices
 from django.db.models.fields import BooleanField, CharField, DateTimeField
@@ -19,6 +20,7 @@ from wagtail.blocks.field_block import MultipleChoiceBlock
 from wagtail.blocks.struct_block import StructBlock
 from wagtail.fields import RichTextField, StreamField
 from wagtail.models import Page
+from wagtail.rich_text import RichTextMaxLengthValidator
 
 from beobgrp_site.utils.email import create_email_link
 from home.models.common import (
@@ -45,26 +47,34 @@ class EventTypes(TextChoices):
     EXCURSION = "Ausflug", "Ausflug"
 
 
-# Form field constraints (must not exceed DB model max_length values)
-EVENT_TITLE_MAX_LENGTH = 80  # DB max_length: 140
-ABSTRACT_MAX_LENGTH = 600  # DB max_length: 800
-
-# Ensure form constraints don't exceed DB model constraints
-assert EVENT_TITLE_MAX_LENGTH <= 140, "EVENT_TITLE_MAX_LENGTH must not exceed DB model max_length (140)"
-assert ABSTRACT_MAX_LENGTH <= 800, "ABSTRACT_MAX_LENGTH must not exceed DB model max_length (800)"
+EVENT_TITLE_MAX_LENGTH = 80
+ABSTRACT_MAX_LENGTH = 600
 
 
 class SingleEventForm(WagtailAdminPageForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Add max_length to form fields to show character counter in admin
         if "event_title" in self.fields:
-            self.fields["event_title"].max_length = EVENT_TITLE_MAX_LENGTH
+            self.fields["event_title"].error_messages["max_length"] = (
+                f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."
+            )
         if "abstract" in self.fields:
-            self.fields["abstract"].max_length = ABSTRACT_MAX_LENGTH
+            abstract_field = self.fields["abstract"]
+            abstract_field.max_length = ABSTRACT_MAX_LENGTH
+            abstract_field.validators = [
+                validator
+                for validator in abstract_field.validators
+                if not isinstance(validator, MaxLengthValidator)
+            ]
+            abstract_field.validators.append(
+                RichTextMaxLengthValidator(ABSTRACT_MAX_LENGTH)
+            )
+            abstract_field.error_messages["max_length"] = (
+                f"Zusammenfassung darf maximal {ABSTRACT_MAX_LENGTH} Zeichen lang sein."
+            )
             # RichTextArea stores max_length in widget.options for the JS character counter
-            if hasattr(self.fields["abstract"].widget, "options"):
-                self.fields["abstract"].widget.options["max_length"] = ABSTRACT_MAX_LENGTH
+            if hasattr(abstract_field.widget, "options"):
+                abstract_field.widget.options["max_length"] = ABSTRACT_MAX_LENGTH
         # Make slug not required at the field level; we generate it in clean()
         if "slug" in self.fields:
             self.fields["slug"].required = False
@@ -143,23 +153,9 @@ class SingleEventForm(WagtailAdminPageForm):
         abstract = cleaned_data.get("abstract", "")
         abstract_plain_text = _get_rich_text_plain_text(abstract)
 
-        # Validate event_title length (character limit for new/updated titles)
-        if event_title and len(event_title) > EVENT_TITLE_MAX_LENGTH:
-            self.add_error(
-                "event_title",
-                f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein.",
-            )
-
-        # Validate abstract length (character limit for new/updated abstracts)
-        if abstract_plain_text and len(abstract_plain_text) > ABSTRACT_MAX_LENGTH:
-            self.add_error(
-                "abstract",
-                f"Zusammenfassung darf maximal {ABSTRACT_MAX_LENGTH} Zeichen lang sein.",
-            )
-
         # For non-OBSERVE events, title, referent, and abstract are required
         if event_type != EventTypes.OBSERVE:
-            if not event_title:
+            if not event_title and "event_title" not in self.errors:
                 self.add_error(
                     "event_title",
                     "Titel ist erforderlich für diesen Veranstaltungstyp.",
@@ -169,7 +165,7 @@ class SingleEventForm(WagtailAdminPageForm):
                     "referent",
                     "Referent ist erforderlich für diesen Veranstaltungstyp.",
                 )
-            if not abstract_plain_text:
+            if not abstract_plain_text and "abstract" not in self.errors:
                 self.add_error(
                     "abstract",
                     "Zusammenfassung ist erforderlich für diesen Veranstaltungstyp.",
@@ -205,7 +201,14 @@ def _get_default_event_title(event_type):
 class SingleEvent(Page):
     start_time: DateTimeField = DateTimeField()
     event_type: CharField = CharField(choices=EventTypes.choices)
-    event_title: CharField = CharField(max_length=140, default="", blank=True)
+    event_title: CharField = CharField(
+        max_length=EVENT_TITLE_MAX_LENGTH,
+        default="",
+        blank=True,
+        error_messages={
+            "max_length": f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."
+        },
+    )
     location: CharField = CharField(max_length=120, default="Deutsches Museum")
     referent: CharField = CharField(max_length=120, default="", blank=True)
     abstract: RichTextField = RichTextField(max_length=800, default="", blank=True)
@@ -246,21 +249,20 @@ class SingleEvent(Page):
     ]
 
     def clean(self):
-        # Called by _post_clean() after all form values are applied to the instance.
-        # At this point self.start_time already has the newly submitted value, so the
-        # generated title and slug always reflect the current data.
-        try:
-            # For OBSERVE events, use default title if event_title is empty
-            event_title = self.event_title
-            if self.event_type == EventTypes.OBSERVE and not event_title:
-                event_title = _get_default_event_title(EventTypes.OBSERVE)
-
-            self.title = _get_page_title(self.start_time, event_title)
-            self.slug = slugify(self.title)
-        except ValueError as e:
-            logger.error(f"Cannot clean SingleEvent: {e}")
-            raise
         super().clean()
+        # ModelForm validation still calls model.clean() when other fields are
+        # invalid, so don't generate a page title from incomplete form data.
+        if not isinstance(self.start_time, datetime):
+            return
+
+        event_title = self.event_title
+        if self.event_type == EventTypes.OBSERVE and not event_title:
+            event_title = _get_default_event_title(EventTypes.OBSERVE)
+        if not event_title:
+            return
+
+        self.title = _get_page_title(self.start_time, event_title)
+        self.slug = slugify(self.title)
 
     # Keep save() as an additional safety net (e.g. programmatic saves).
     def save(self, *args, **kwargs):
