@@ -560,88 +560,82 @@ You can safely run dev and prod simultaneously without any conflicts.
 
 ## Testing
 
-This project includes **38 tests** covering all Wagtail page models and custom blocks. The tests:
-- Validate model structure and configuration
-- Protect against API changes in Wagtail and Django  
-- Run quickly (~75ms) using simplified test approach
-- Focus on critical functionality without complex integration testing
+The Django test suite includes model tests and Playwright browser tests for the Wagtail admin and public website. **All tests use PostgreSQL**, including model-only selections. Each test command creates a random-suffix database, runs migrations, and drops that database when Django's test runner exits.
 
 ### Prerequisites for Testing
 
-The PostgreSQL user needs the `CREATEDB` privilege to create test databases:
+Use the local PostgreSQL instance configured for the site. The `wagtail` role needs `CREATEDB` so Django can create each disposable test database:
 
-```bash
-sudo -u postgres psql -c "ALTER USER wagtail CREATEDB;"
-```
-
-Or run the provided helper script:
 ```bash
 ./grant_test_db_permission.sh
 ```
 
-**If tests hang**, drop the test database:
+Install the Python and browser-test dependencies, the project's Node dependencies, and Chromium:
+
 ```bash
-PGPASSWORD="$WAGTAIL_DB_PASSWORD" psql -h localhost -U wagtail -d postgres -c "DROP DATABASE IF EXISTS test_beobgrp_site;"
+python -m pip install -r test-requirements.txt
+npm install --global sass@1.99.0
+npm install
+playwright install chromium
 ```
+
+Set `WAGTAIL_DB_PASSWORD` for the PostgreSQL role. `WAGTAIL_DB_HOST` defaults to `localhost` and `WAGTAIL_DB_PORT` defaults to `5432`; set them if your local PostgreSQL instance uses another address or port. Never point the test settings at production.
 
 ### Running Tests
 
-Run all tests (38 tests in ~75ms):
+Run all model and browser tests:
+
 ```bash
+export DJANGO_SETTINGS_MODULE=beobgrp_site.settings.test
 python manage.py test home.tests
 ```
 
-Run specific test modules:
+Run a focused module (it still uses its own disposable PostgreSQL database):
+
 ```bash
 python manage.py test home.tests.test_setup
 python manage.py test home.tests.test_home_page
-python manage.py test home.tests.test_events_simple
-python manage.py test home.tests.test_gallery_simple
-python manage.py test home.tests.test_blocks_simple
+python manage.py test home.tests.browser
 ```
 
-Run with verbose output:
+For the complete local quality checks, including tests and `ty`:
+
 ```bash
-python manage.py test home.tests -v 2
+./run_checks.sh
 ```
 
-For detailed information about test coverage and troubleshooting, see [home/tests/README.md](home/tests/README.md).
+The test settings generate a new `beobgrp_test_<random suffix>` database name per invocation. Do not use `--keepdb` for these tests. Django removes the database after normal completion or test failures; an ungraceful process kill can leave an orphaned test database. The suite never reuses or drops the normal `beobgrp_site` database.
+
+For detailed test structure, coverage, and setup information, see [home/tests/README.md](home/tests/README.md).
 
 ---
 
 ## Type Checking
 
-This project uses **mypy** for static type checking to catch type errors before runtime and improve code quality.
+This project uses **ty** for static type checking.
 
 ### Setup
 
-Type checking dependencies are separate from runtime dependencies. Install them with:
+The type checker is separate from runtime dependencies. Install it with:
 
 ```bash
-pip install -r mypy-requirements.txt
+python -m pip install -r type-requirements.txt
 ```
 
 ### Running Type Checks
 
-Check all files:
+Check the project, excluding generated Wagtail migration files:
 ```bash
-mypy .
+ty check --python "$(command -v python)" --exclude 'home/migrations/**' .
 ```
 
 Check specific directory:
 ```bash
-mypy home/
+ty check --python "$(command -v python)" home/
 ```
 
-### Configuration
-
-Type checking is configured in `mypy.ini`:
-- Uses `django-stubs` plugin for Django type support
-- Excludes migration files and virtual environment
-- Ignores missing type stubs for Wagtail (not yet fully typed)
-- Configured for Python 3.12
-
-Dependencies for type checking are in `mypy-requirements.txt` (separate from runtime `requirements.txt`).
+The Python target version is configured in `ty.toml`. `ty` resolves imports from the active Python environment and does not require Django stub packages.
+Existing diagnostics caused by Django/Wagtail's dynamic model APIs are recorded in `ty-baseline.json`; new diagnostics fail the check.
 
 ### Type Annotations
 

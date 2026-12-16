@@ -1,0 +1,7 @@
+baseline = "ty-baseline.json"
+
+[analysis]
+allowed-unresolved-imports = ["beobgrp_site.settings.local"]
+
+[environment]
+python-version = "3.15"

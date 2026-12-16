@@ -139,7 +139,7 @@ DATABASES = {
         "HOST": os.environ.get(
             "WAGTAIL_DB_HOST", "localhost"
         ),  # or use IP address of the host
-        "PORT": "5432",
+        "PORT": os.environ.get("WAGTAIL_DB_PORT", "5432"),
     }
 }
 

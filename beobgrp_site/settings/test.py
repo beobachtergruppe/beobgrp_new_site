@@ -1,16 +1,20 @@
-"""
-Test settings - uses SQLite instead of PostgreSQL for testing
-"""
+"""Settings for tests using an isolated PostgreSQL database."""
+
+from secrets import token_hex
 
 from .base import *
 
-# Use SQLite for testing
+_test_database_name = f"beobgrp_test_{token_hex(16)}"
+SECRET_KEY = "test-only-secret-key-not-used-outside-tests"
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
+        **DATABASES["default"],
+        "NAME": _test_database_name,
+        "TEST": {"NAME": _test_database_name},
     }
 }
+TEST_RUNNER = "home.tests.runner.IsolatedMediaDiscoverRunner"
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
 # Disable debug during tests
 DEBUG = False
@@ -20,8 +24,8 @@ PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
 
-# Disable compressor during tests
-COMPRESS_ENABLED = False
+# Compile the site's SCSS so browser tests exercise the real responsive styles.
+COMPRESS_ENABLED = True
 COMPRESS_OFFLINE = False
 
 # Use simple media storage for tests
