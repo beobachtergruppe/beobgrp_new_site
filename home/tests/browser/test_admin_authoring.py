@@ -13,7 +13,9 @@ class AdminAuthoringBrowserTests(WebsiteBrowserTestCase):
 
     def choose_stream_block(self, stream, block_name):
         stream.get_by_title("Einen Block einfügen").last.click()
-        self.page.get_by_role("option", name=block_name).click()
+        self.page.locator('[role="listbox"]:visible').get_by_role(
+            "option", name=block_name
+        ).click()
 
     def test_homepage_streamfield_can_be_saved_as_draft_then_published(self):
         edit_url = f"{self.live_server_url}/admin/pages/{self.homepage.pk}/edit/"
