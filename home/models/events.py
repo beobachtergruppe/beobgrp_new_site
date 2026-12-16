@@ -63,13 +63,9 @@ class SingleEventForm(WagtailAdminPageForm):
             abstract_field = self.fields["abstract"]
             abstract_field.max_length = ABSTRACT_MAX_LENGTH
             abstract_field.validators = [
-                validator
-                for validator in abstract_field.validators
-                if not isinstance(validator, MaxLengthValidator)
+                validator for validator in abstract_field.validators if not isinstance(validator, MaxLengthValidator)
             ]
-            abstract_field.validators.append(
-                RichTextMaxLengthValidator(ABSTRACT_MAX_LENGTH)
-            )
+            abstract_field.validators.append(RichTextMaxLengthValidator(ABSTRACT_MAX_LENGTH))
             abstract_field.error_messages["max_length"] = (
                 f"Zusammenfassung darf maximal {ABSTRACT_MAX_LENGTH} Zeichen lang sein."
             )
@@ -206,9 +202,7 @@ class SingleEvent(Page):
         max_length=EVENT_TITLE_MAX_LENGTH,
         default="",
         blank=True,
-        error_messages={
-            "max_length": f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."
-        },
+        error_messages={"max_length": f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."},
     )
     location: CharField = CharField(max_length=120, default="Deutsches Museum")
     referent: CharField = CharField(max_length=120, default="", blank=True)
@@ -364,10 +358,14 @@ class SingleEvent(Page):
         else:
             # Simple inline format for events without custom titles (e.g., Beobachtungsabend)
             location_str = f"im {self.location}" if self.location else ""
+            reservation_request = (
+                f"bitte um Anmeldung zum {self.event_type} {location_str} am "
+                f"{formatted_start_time} um {self.start_time:%H:%M} Uhr."
+            )
             body = textwrap.dedent(f"""
                 Liebe Beobachtergruppe,
                 
-                bitte um Anmeldung zum {self.event_type} {location_str} am {formatted_start_time} um {self.start_time:%H:%M} Uhr.
+                {reservation_request}
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...

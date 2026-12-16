@@ -16,9 +16,7 @@ class WebsiteBrowserTestCase(StaticLiveServerTestCase):
         self.addCleanup(self.playwright.stop)
         self.browser = self.playwright.chromium.launch()
         self.addCleanup(self.browser.close)
-        self.browser_context = self.browser.new_context(
-            viewport={"width": 1280, "height": 900}
-        )
+        self.browser_context = self.browser.new_context(viewport={"width": 1280, "height": 900})
         self.addCleanup(self.browser_context.close)
         self.page = self.browser_context.new_page()
 
@@ -29,9 +27,7 @@ class WebsiteBrowserTestCase(StaticLiveServerTestCase):
             Collection.add_root(instance=Collection(name="Root"))
         root_page = Page.get_first_root_node()
         if root_page is None:
-            root_page = Page.add_root(
-                instance=Page(title="Root", slug="root", locale=locale)
-            )
+            root_page = Page.add_root(instance=Page(title="Root", slug="root", locale=locale))
         homepage = root_page.add_child(
             instance=HomePage(
                 title=title,

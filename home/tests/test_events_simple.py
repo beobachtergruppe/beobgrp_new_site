@@ -176,6 +176,41 @@ class SingleEventSimpleTests(TestCase):
         )
         self.assertIn("start_time", form.errors)
 
+    def test_invalid_observation_start_time_is_a_form_error(self):
+        form_class = modelform_factory(
+            SingleEvent,
+            form=SingleEventForm,
+            fields=("event_type", "start_time", "event_title", "referent", "abstract"),
+        )
+        form = form_class(
+            data={
+                "event_type": EventTypes.OBSERVE,
+                "start_time": "not-a-date",
+                "event_title": "",
+                "referent": "",
+                "abstract": json.dumps(
+                    {
+                        "blocks": [
+                            {
+                                "key": "1",
+                                "text": "Observation",
+                                "type": "unstyled",
+                                "depth": 0,
+                                "inlineStyleRanges": [],
+                                "entityRanges": [],
+                                "data": {},
+                            }
+                        ],
+                        "entityMap": {},
+                    }
+                ),
+            },
+            instance=SingleEvent(),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("start_time", form.errors)
+
     def test_overlong_abstract_is_a_form_error(self):
         """Abstract length is checked against visible text, without truncating it."""
         form_class = modelform_factory(
@@ -238,9 +273,7 @@ class SingleEventSimpleTests(TestCase):
                                 "text": text,
                                 "type": "unstyled",
                                 "depth": 0,
-                                "inlineStyleRanges": [
-                                    {"offset": 0, "length": len(text), "style": "BOLD"}
-                                ],
+                                "inlineStyleRanges": [{"offset": 0, "length": len(text), "style": "BOLD"}],
                                 "entityRanges": [],
                                 "data": {},
                             }

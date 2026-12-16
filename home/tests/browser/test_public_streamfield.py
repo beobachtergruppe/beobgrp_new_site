@@ -56,25 +56,15 @@ class PublicStreamFieldBrowserTests(WebsiteBrowserTestCase):
 
         articles = self.page.locator(".blog-list__item")
         expect(articles).to_have_count(2)
-        expect(articles.nth(0).locator(".blog-list__title")).to_have_text(
-            "Newer story heading"
-        )
-        expect(articles.nth(1).locator(".blog-list__title")).to_have_text(
-            "Older story heading"
-        )
-        expect(articles.nth(0).locator(".blog-list__excerpt")).to_have_text(
-            "A newer stor..."
-        )
+        expect(articles.nth(0).locator(".blog-list__title")).to_have_text("Newer story heading")
+        expect(articles.nth(1).locator(".blog-list__title")).to_have_text("Older story heading")
+        expect(articles.nth(0).locator(".blog-list__excerpt")).to_have_text("A newer stor...")
         self.assertEqual(
-            articles.nth(0)
-            .get_by_role("link", name="Weiterlesen")
-            .get_attribute("href"),
+            articles.nth(0).get_by_role("link", name="Weiterlesen").get_attribute("href"),
             newer_url,
         )
         self.assertEqual(
-            articles.nth(1)
-            .get_by_role("link", name="Weiterlesen")
-            .get_attribute("href"),
+            articles.nth(1).get_by_role("link", name="Weiterlesen").get_attribute("href"),
             older_url,
         )
 
@@ -131,23 +121,15 @@ class PublicStreamFieldBrowserTests(WebsiteBrowserTestCase):
         )
 
         desktop_columns = [
-            first_content.evaluate(
-                "(element) => element.closest('.column').getBoundingClientRect().toJSON()"
-            ),
-            second_content.evaluate(
-                "(element) => element.closest('.column').getBoundingClientRect().toJSON()"
-            ),
+            first_content.evaluate("(element) => element.closest('.column').getBoundingClientRect().toJSON()"),
+            second_content.evaluate("(element) => element.closest('.column').getBoundingClientRect().toJSON()"),
         ]
         self.assertGreater(desktop_columns[1]["x"], desktop_columns[0]["x"])
 
         self.page.set_viewport_size({"width": 390, "height": 844})
         mobile_columns = [
-            first_content.evaluate(
-                "(element) => element.closest('.column').getBoundingClientRect().toJSON()"
-            ),
-            second_content.evaluate(
-                "(element) => element.closest('.column').getBoundingClientRect().toJSON()"
-            ),
+            first_content.evaluate("(element) => element.closest('.column').getBoundingClientRect().toJSON()"),
+            second_content.evaluate("(element) => element.closest('.column').getBoundingClientRect().toJSON()"),
         ]
         self.assertAlmostEqual(mobile_columns[0]["x"], mobile_columns[1]["x"], delta=1)
         self.assertGreater(mobile_columns[1]["y"], mobile_columns[0]["y"])

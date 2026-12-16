@@ -5,23 +5,28 @@ Simplified tests for common blocks
 from datetime import timedelta
 from types import SimpleNamespace
 
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.template import Context, Template
 from django.test import TestCase
 from django.utils import timezone
+from wagtail.blocks.struct_block import StructBlockValidationError
+from wagtail.documents.models import Document
 from wagtail.models import Page
 
 from home.models import EventPage, HomePage
-from home.models.events import SingleEvent
-from home.models.gallery import GalleryIndexPage, GalleryPage, PhotoPage, VideoPage
 from home.models.common import (
     BlogListBlock,
     ImageWithCaptionBlock,
     LinkBlock,
+    VideoDocumentChooserBlock,
     VideoWithCaptionBlock,
     _page_preview_image,
     _page_preview_text,
     _page_preview_title,
 )
+from home.models.events import SingleEvent
+from home.models.gallery import GalleryIndexPage, GalleryPage, PhotoPage, VideoPage
 
 
 class LinkBlockSimpleTests(TestCase):
@@ -36,6 +41,51 @@ class LinkBlockSimpleTests(TestCase):
         self.assertIn("link_type", block.child_blocks)
         self.assertIn("internal_page", block.child_blocks)
         self.assertIn("external_url", block.child_blocks)
+
+    def test_internal_links_require_a_page(self):
+        with self.assertRaises(StructBlockValidationError):
+            LinkBlock().clean({"link_type": "internal", "internal_page": None, "external_url": ""})
+
+    def test_external_links_require_a_url(self):
+        with self.assertRaises(StructBlockValidationError):
+            LinkBlock().clean({"link_type": "external", "internal_page": None, "external_url": ""})
+
+    def test_links_require_a_type(self):
+        with self.assertRaises(StructBlockValidationError):
+            LinkBlock().clean(
+                {
+                    "link_type": None,
+                    "internal_page": None,
+                    "external_url": "https://example.test",
+                }
+            )
+
+
+class VideoBlockValidationTests(TestCase):
+    def make_document(self, name):
+        return Document(
+            title=name,
+            file=SimpleUploadedFile(name, b"test media"),
+            collection_id=1,
+        )
+
+    def test_video_chooser_rejects_unsupported_document_extensions(self):
+        with self.assertRaises(ValidationError):
+            VideoDocumentChooserBlock().clean(self.make_document("readme.txt"))
+
+    def test_video_caption_block_requires_media_type_to_match_file(self):
+        block = VideoWithCaptionBlock()
+        mismatches = (
+            (self.make_document("animation.gif"), "video"),
+            (self.make_document("recording.mp4"), "gif"),
+        )
+
+        for document, media_type in mismatches:
+            with (
+                self.subTest(media_type=media_type, filename=document.file.name),
+                self.assertRaises(StructBlockValidationError),
+            ):
+                block.clean({"media_file": document, "media_type": media_type})
 
 
 class ImageWithCaptionBlockSimpleTests(TestCase):

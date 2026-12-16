@@ -1,0 +1,13 @@
+[run]
+relative_files = True
+source =
+    beobgrp_site
+    home
+    search
+omit =
+    */migrations/*
+    */tests/*
+
+[report]
+fail_under = 80
+show_missing = True

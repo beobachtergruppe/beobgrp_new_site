@@ -28,11 +28,7 @@ class ImageLibraryBrowserTests(WebsiteBrowserTestCase):
         )
         self.page.locator('form:has(input[type="file"]) button[type="submit"]').click()
 
-        expect(
-            self.page.get_by_text(
-                "GIF-Dateien sind in der Bildbibliothek nicht erlaubt."
-            )
-        ).to_be_visible()
+        expect(self.page.get_by_text("GIF-Dateien sind in der Bildbibliothek nicht erlaubt.")).to_be_visible()
 
     def test_image_library_accepts_generated_png_uploads(self):
         image_buffer = BytesIO()
@@ -49,7 +45,5 @@ class ImageLibraryBrowserTests(WebsiteBrowserTestCase):
         self.page.locator('input[name="title"]').fill("Browser test image")
         self.page.locator('form:has(input[type="file"]) button[type="submit"]').click()
 
-        expect(
-            self.page.get_by_text("Bild ‚Browser test image‘ hinzugefügt.")
-        ).to_be_visible()
+        expect(self.page.get_by_text("Bild ‚Browser test image‘ hinzugefügt.")).to_be_visible()
         expect(self.page.get_by_role("link", name="Browser test image")).to_be_visible()

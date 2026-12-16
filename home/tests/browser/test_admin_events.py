@@ -34,21 +34,9 @@ class EventAuthoringBrowserTests(WebsiteBrowserTestCase):
         self.page.get_by_role("button", name="Mehr Aktionen").click()
         self.page.locator('button[name="action-publish"]').click()
 
-        expect(
-            self.page.get_by_text(
-                "Titel ist erforderlich für diesen Veranstaltungstyp."
-            )
-        ).to_be_visible()
-        expect(
-            self.page.get_by_text(
-                "Referent ist erforderlich für diesen Veranstaltungstyp."
-            )
-        ).to_be_visible()
-        expect(
-            self.page.get_by_text(
-                "Zusammenfassung ist erforderlich für diesen Veranstaltungstyp."
-            )
-        ).to_be_visible()
+        expect(self.page.get_by_text("Titel ist erforderlich für diesen Veranstaltungstyp.")).to_be_visible()
+        expect(self.page.get_by_text("Referent ist erforderlich für diesen Veranstaltungstyp.")).to_be_visible()
+        expect(self.page.get_by_text("Zusammenfassung ist erforderlich für diesen Veranstaltungstyp.")).to_be_visible()
 
     def test_observation_event_can_be_published_from_the_admin(self):
         start_time = timezone.now() + timedelta(days=14)

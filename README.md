@@ -598,11 +598,13 @@ python manage.py test home.tests.test_home_page
 python manage.py test home.tests.browser
 ```
 
-For the complete local quality checks, including tests and `ty`:
+For the complete local quality checks, including Ruff, tests, coverage, and `ty`:
 
 ```bash
 ./run_checks.sh
 ```
+
+The test run enforces at least 80% line coverage across first-party Python packages (`beobgrp_site`, `home`, and `search`), excluding tests and generated migrations. Templates and static assets are not measured by Python coverage.
 
 The test settings generate a new `beobgrp_test_<random suffix>` database name per invocation. Do not use `--keepdb` for these tests. Django removes the database after normal completion or test failures; an ungraceful process kill can leave an orphaned test database. The suite never reuses or drops the normal `beobgrp_site` database.
 
@@ -650,7 +652,7 @@ This helps IDEs provide better autocomplete and catches type errors early.
 
 ### Running All Quality Checks
 
-You can run both tests and type checks with a single command:
+You can run Ruff, tests, coverage, and type checks with a single command:
 ```bash
 ./run_checks.sh
 ```

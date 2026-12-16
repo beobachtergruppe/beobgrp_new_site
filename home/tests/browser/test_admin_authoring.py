@@ -28,20 +28,14 @@ class AdminAuthoringBrowserTests(WebsiteBrowserTestCase):
 
         content = self.page.locator('[data-contentpath="content"]')
         self.choose_stream_block(content, "Kopfzeile 2")
-        self.page.locator('input[name="body-0-value-content-0-value"]').fill(
-            "CMS column heading"
-        )
+        self.page.locator('input[name="body-0-value-content-0-value"]').fill("CMS column heading")
         self.choose_stream_block(content, "Blog-Liste")
-        self.page.locator(
-            'input[name="body-0-value-content-1-value-excerpt_length"]'
-        ).fill("48")
+        self.page.locator('input[name="body-0-value-content-1-value-excerpt_length"]').fill("48")
 
         self.page.get_by_role("button", name="Mehr Aktionen").click()
         self.page.locator('button[name="action-publish"]').click()
         expect(
-            self.page.get_by_text(
-                "Die minimale Anzahl von Spalten kann nicht größer als die maximale Anzahl sein."
-            )
+            self.page.get_by_text("Die minimale Anzahl von Spalten kann nicht größer als die maximale Anzahl sein.")
         ).to_be_visible()
 
         self.page.locator('select[name="body-0-value-min_columns"]').select_option("1")
@@ -50,9 +44,7 @@ class AdminAuthoringBrowserTests(WebsiteBrowserTestCase):
         self.assertEqual(self.page.title(), "Test Homepage")
 
         self.page.goto(edit_url)
-        expect(
-            self.page.locator('input[name="body-0-value-content-0-value"]')
-        ).to_have_value("CMS column heading")
+        expect(self.page.locator('input[name="body-0-value-content-0-value"]')).to_have_value("CMS column heading")
         self.page.get_by_role("button", name="Mehr Aktionen").click()
         self.page.locator('button[name="action-publish"]').click()
 

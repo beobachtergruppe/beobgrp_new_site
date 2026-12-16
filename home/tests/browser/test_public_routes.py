@@ -20,6 +20,10 @@ class PublicRouteBrowserTests(WebsiteBrowserTestCase):
         self.page.goto(f"{self.live_server_url}/search/?query=missing-{token_hex(6)}")
         expect(self.page.get_by_text("No results found")).to_be_visible()
 
+        for page_number in ("not-a-number", "999"):
+            self.page.goto(f"{self.live_server_url}/search/?query={search_token}&page={page_number}")
+            expect(self.page.get_by_role("link", name=title)).to_be_visible()
+
     def test_unknown_page_returns_the_website_not_found_page(self):
         self.create_homepage()
         self.start_browser()

@@ -165,7 +165,10 @@ class ImageWithCaptionBlock(StructBlock):
         ],
         default="1",
         label="Relative Größe",
-        help_text="Die relative Größe gilt nur auf Desktop-Geräten. Auf mobilen Geräten wird die volle verfügbare Breite genutzt.",
+        help_text=(
+            "Die relative Größe gilt nur auf Desktop-Geräten. "
+            "Auf mobilen Geräten wird die volle verfügbare Breite genutzt."
+        ),
     )
 
     link = LinkBlock(
@@ -227,7 +230,10 @@ class VideoWithCaptionBlock(StructBlock):
         ],
         default="1",
         label="Relative Größe",
-        help_text="Die relative Größe gilt nur auf Desktop-Geräten. Auf mobilen Geräten wird die volle verfügbare Breite genutzt.",
+        help_text=(
+            "Die relative Größe gilt nur auf Desktop-Geräten. "
+            "Auf mobilen Geräten wird die volle verfügbare Breite genutzt."
+        ),
     )
     link = LinkBlock(
         label="Optionaler Link",
@@ -390,7 +396,7 @@ class BlogListBlock(StructBlock):
 
         try:
             excerpt_length = int(value.get("excerpt_length", 200))
-        except (AttributeError, TypeError, ValueError):
+        except AttributeError, TypeError, ValueError:
             excerpt_length = 200
         excerpt_length = min(max(excerpt_length, 1), 200)
 
@@ -502,7 +508,7 @@ def create_multi_column_block(content_blocks=None):
                         errors["min_columns"] = ValidationError(
                             "Die minimale Anzahl von Spalten kann nicht größer als die maximale Anzahl sein."
                         )
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     pass
 
             if errors:
@@ -642,7 +648,10 @@ class SidebarPromotionMixin(models.Model):
         blank=True,
         on_delete=models.SET_NULL,
         related_name="+",
-        help_text="Optionales Symbolbild für den Seitenbalken. Wird auch als Vorschaubild in der Blog-Liste verwendet, wenn die Seite kein eigenes Bild enthält.",
+        help_text=(
+            "Optionales Symbolbild für den Seitenbalken. Wird auch als Vorschaubild "
+            "in der Blog-Liste verwendet, wenn die Seite kein eigenes Bild enthält."
+        ),
     )
 
     def get_sidebar_text(self) -> str:

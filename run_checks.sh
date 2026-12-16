@@ -4,10 +4,17 @@
 set -e  # Exit on error
 
 echo "================================"
+echo "Running Ruff Checks..."
+echo "================================"
+ruff check .
+ruff format --check .
+
+echo "================================"
 echo "Running Tests..."
 echo "================================"
 export DJANGO_SETTINGS_MODULE=beobgrp_site.settings.test
-python manage.py test home.tests
+coverage run --rcfile=.coveragerc manage.py test home.tests
+coverage report --rcfile=.coveragerc
 
 echo ""
 echo "================================"

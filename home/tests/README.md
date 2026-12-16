@@ -33,7 +33,9 @@ Run only the browser tests:
 python manage.py test home.tests.browser
 ```
 
-`./run_checks.sh` runs the full Django suite and then `ty`.
+`./run_checks.sh` runs Ruff lint and format checks, the Django suite with its coverage gate, and `ty`.
+
+The suite also enforces 80% line coverage for first-party Python code in `beobgrp_site`, `home`, and `search`. Test modules and generated migrations are excluded; templates and static assets are outside Python coverage.
 
 ## Database and file isolation
 
@@ -49,5 +51,6 @@ The test runner also uses a temporary media directory and temporary compressor o
 - Blog-list ordering, visibility, excerpts, links, and empty state.
 - Multi-column nested content and responsive desktop/mobile behavior in Chromium.
 - Event editor validation and publishing, plus public event filters and reservation states.
+- Unhappy paths for overlong event abstracts, invalid event dates, broken links, unsupported media formats, and mismatched GIF/video types.
 - Gallery index, photo, and video navigation/rendering.
 - Image-library PNG uploads and GIF rejection.
