@@ -1,7 +1,4 @@
-import locale
 import urllib.parse
-
-locale.setlocale(locale.LC_TIME, "de_DE.UTF-8")
 
 
 def create_email_link(email_address, subject="", body=""):

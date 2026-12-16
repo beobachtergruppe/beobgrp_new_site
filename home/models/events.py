@@ -11,6 +11,7 @@ from django.db import models
 from django.db.models import TextChoices
 from django.db.models.fields import BooleanField, CharField, DateTimeField
 from django.utils.dateparse import parse_datetime
+from django.utils.formats import date_format
 from django.utils.html import strip_tags
 from django.utils.text import slugify
 from django.utils.timezone import is_naive, localtime, make_aware, now
@@ -316,6 +317,7 @@ class SingleEvent(Page):
         # Build body based on whether event has a real title or just the default
         # Use detailed format only for events with custom titles (not auto-assigned defaults)
         has_custom_title = self.event_title and self.event_title != _get_default_event_title(self.event_type)
+        formatted_start_time = date_format(self.start_time, r"l, \d\e\n d.m.y")
 
         if has_custom_title:
             # Detailed format for events with titles (Vortrag, Ausflug, etc.)
@@ -351,7 +353,7 @@ class SingleEvent(Page):
                 
                   {self.event_title}
                 {referent_line}{location_line}
-                am {self.start_time:%A, den %d.%m.%y} um {self.start_time:%H:%M} Uhr
+                am {formatted_start_time} um {self.start_time:%H:%M} Uhr
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...
@@ -365,7 +367,7 @@ class SingleEvent(Page):
             body = textwrap.dedent(f"""
                 Liebe Beobachtergruppe,
                 
-                bitte um Anmeldung zum {self.event_type} {location_str} am {self.start_time:%A, den %d.%m.%y} um {self.start_time:%H:%M} Uhr.
+                bitte um Anmeldung zum {self.event_type} {location_str} am {formatted_start_time} um {self.start_time:%H:%M} Uhr.
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...
