@@ -1,0 +1,11 @@
+line-length = 120
+target-version = "py315"
+extend-exclude = ["**/migrations/**"]
+
+[lint]
+select = ["E", "F", "I", "B", "C"]
+
+[lint.per-file-ignores]
+"beobgrp_site/settings/*.py" = ["F403", "F405"]
+"home/models/__init__.py" = ["F403"]
+"home/models/events.py" = ["C901"]

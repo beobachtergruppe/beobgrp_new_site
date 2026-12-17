@@ -136,10 +136,8 @@ DATABASES = {
         "NAME": "beobgrp_site",
         "USER": "wagtail",
         "PASSWORD": os.environ.get("WAGTAIL_DB_PASSWORD", ""),
-        "HOST": os.environ.get(
-            "WAGTAIL_DB_HOST", "localhost"
-        ),  # or use IP address of the host
-        "PORT": "5432",
+        "HOST": os.environ.get("WAGTAIL_DB_HOST", "localhost"),  # or use IP address of the host
+        "PORT": os.environ.get("WAGTAIL_DB_PORT", "5432"),
     }
 }
 
@@ -200,9 +198,7 @@ STORAGES = {
     },
     "dbbackup": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
-        "OPTIONS": {
-            "location": os.environ.get("DJANGO_BACKUP_DIR", "../beobgrp_site_backup")
-        },
+        "OPTIONS": {"location": os.environ.get("DJANGO_BACKUP_DIR", "../beobgrp_site_backup")},
     },
 }
 
@@ -230,13 +226,9 @@ WAGTAILSEARCH_BACKENDS = {
 # e.g. in notification emails. Don't include '/admin' or a trailing slash
 WAGTAILADMIN_BASE_URL = "https://beobachtergruppe.de"
 
-SASS_LOAD_PATH = os.environ.get(
-    "SASS_LOAD_PATH", os.path.join(BASE_DIR, "node_modules")
-)
+SASS_LOAD_PATH = os.environ.get("SASS_LOAD_PATH", os.path.join(BASE_DIR, "node_modules"))
 
-COMPRESS_PRECOMPILERS = (
-    ("text/x-scss", f"sass -q --load-path {SASS_LOAD_PATH} " + "{infile}"),
-)
+COMPRESS_PRECOMPILERS = (("text/x-scss", f"sass -q --load-path {SASS_LOAD_PATH} " + "{infile}"),)
 
 COMPRESS_ENABLED = True
 # In development (DEBUG=True), use online compression so SCSS compiles automatically
@@ -248,9 +240,7 @@ COMPRESS_OFFLINE = not DEBUG
 MAILERS = {
     "default": {
         "BACKEND": (
-            "django.core.mail.backends.console.EmailBackend"
-            if DEBUG
-            else "django.core.mail.backends.smtp.EmailBackend"
+            "django.core.mail.backends.console.EmailBackend" if DEBUG else "django.core.mail.backends.smtp.EmailBackend"
         ),
         # The console backend accepts no options, so SMTP options are only set outside DEBUG.
         "OPTIONS": {}

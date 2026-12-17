@@ -4,11 +4,13 @@ Simplified tests for EventPage and SingleEvent models
 
 import json
 from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlparse
 
 from django.core.exceptions import ValidationError
 from django.forms import modelform_factory
 from django.test import TestCase
 from django.utils.timezone import make_aware
+from django.utils.translation import override
 from wagtail.rich_text import RichText
 
 from home.models import EventPage, EventTypes, SingleEvent
@@ -75,6 +77,21 @@ class SingleEventSimpleTests(TestCase):
             needs_reservation=True,
         )
         self.assertTrue(event.needs_reservation)
+
+    def test_reservation_email_formats_weekday_in_german(self):
+        start_time = make_aware(datetime(2026, 12, 16, 19, 30))
+        event = SingleEvent(
+            start_time=start_time,
+            event_type=EventTypes.TALK,
+            event_title="Test Vortrag",
+            referent="Test speaker",
+            abstract=RichText("Test abstract"),
+        )
+
+        with override("de-de"):
+            query = parse_qs(urlparse(event.reservation_mailto_link).query)
+
+        self.assertIn("Mittwoch, den 16.12.26", query["body"][0])
 
     def test_event_has_required_fields(self):
         """Test that SingleEvent has all required fields."""
@@ -159,6 +176,41 @@ class SingleEventSimpleTests(TestCase):
         )
         self.assertIn("start_time", form.errors)
 
+    def test_invalid_observation_start_time_is_a_form_error(self):
+        form_class = modelform_factory(
+            SingleEvent,
+            form=SingleEventForm,
+            fields=("event_type", "start_time", "event_title", "referent", "abstract"),
+        )
+        form = form_class(
+            data={
+                "event_type": EventTypes.OBSERVE,
+                "start_time": "not-a-date",
+                "event_title": "",
+                "referent": "",
+                "abstract": json.dumps(
+                    {
+                        "blocks": [
+                            {
+                                "key": "1",
+                                "text": "Observation",
+                                "type": "unstyled",
+                                "depth": 0,
+                                "inlineStyleRanges": [],
+                                "entityRanges": [],
+                                "data": {},
+                            }
+                        ],
+                        "entityMap": {},
+                    }
+                ),
+            },
+            instance=SingleEvent(),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("start_time", form.errors)
+
     def test_overlong_abstract_is_a_form_error(self):
         """Abstract length is checked against visible text, without truncating it."""
         form_class = modelform_factory(
@@ -221,9 +273,7 @@ class SingleEventSimpleTests(TestCase):
                                 "text": text,
                                 "type": "unstyled",
                                 "depth": 0,
-                                "inlineStyleRanges": [
-                                    {"offset": 0, "length": len(text), "style": "BOLD"}
-                                ],
+                                "inlineStyleRanges": [{"offset": 0, "length": len(text), "style": "BOLD"}],
                                 "entityRanges": [],
                                 "data": {},
                             }

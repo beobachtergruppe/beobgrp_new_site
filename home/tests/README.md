@@ -1,130 +1,56 @@
-# Testing Documentation
+# Automated Testing
 
-This project includes tests for the Wagtail models to protect against API changes and ensure functionality works correctly.
+The project uses Django's built-in test runner for all test layers. Model and integration tests use Django `TestCase`; browser tests use Playwright with `StaticLiveServerTestCase`. Every test invocation uses PostgreSQL, including model-only selections.
 
-## Test Structure
+## Prerequisites
 
-The tests use Django's standard `TestCase` for simplicity and reliability:
+- PostgreSQL 16 configured with the project's `WAGTAIL_DB_*` environment variables.
+- The `wagtail` PostgreSQL role has `CREATEDB` permission. Run `./grant_test_db_permission.sh` if needed.
+- Python dependencies: `python -m pip install -r test-requirements.txt`.
+- Node dependencies and Sass for compiling the site's real styles: `npm install --global sass@1.99.0` and `npm install`.
+- Chromium: `playwright install chromium`. On Linux, install missing system packages with `playwright install-deps chromium`.
 
-- `test_setup.py` - Basic infrastructure tests (3 tests)
-- `test_home_page.py` - Tests for HomePage model (4 tests)
-- `test_events_simple.py` - Tests for EventPage and SingleEvent models (5 tests)
-- `test_gallery_simple.py` - Tests for Gallery models (6 tests)
-- `test_blocks_simple.py` - Tests for custom blocks (3 tests)
-- `test_anchors.py` - Tests for anchor link functionality (15 tests)
+Set `WAGTAIL_DB_PASSWORD` before running tests. `WAGTAIL_DB_HOST` defaults to `localhost` and `WAGTAIL_DB_PORT` to `5432`.
 
-**Total: 38 tests** covering all main Wagtail models and custom functionality.
+## Run tests
 
-**Note**: The simplified approach focuses on model instantiation, configuration, and basic functionality rather than full integration testing. This provides reliable, fast tests that protect against API changes.
-
-## Running Tests
-
-### Prerequisites
-
-The tests require a PostgreSQL database with permissions to create test databases. Make sure your PostgreSQL user has the `CREATEDB` privilege:
-
-```sql
-ALTER USER wagtail CREATEDB;
-```
-
-### If Tests Hang
-
-If tests hang indefinitely, drop the test database:
+Select the test settings explicitly; `manage.py` otherwise defaults to development settings:
 
 ```bash
-PGPASSWORD="$WAGTAIL_DB_PASSWORD" psql -h localhost -U wagtail -d postgres -c "DROP DATABASE IF EXISTS test_beobgrp_site;"
-```
-
-This can happen if a previous test run was interrupted or if the test database wasn't properly cleaned up.
-
-### Run All Tests
-
-```bash
+export DJANGO_SETTINGS_MODULE=beobgrp_site.settings.test
 python manage.py test home.tests
 ```
 
-### Run Specific Test Files
+The full suite includes the Playwright browser tests and requires Chromium. To run model tests without launching a browser:
 
 ```bash
-# Test HomePage
 python manage.py test home.tests.test_home_page
-
-# Test Setup
-python manage.py test home.tests.test_setup
-
-# Test Events
-python manage.py test home.tests.test_events_simple
-
-# Test Gallery
-python manage.py test home.tests.test_gallery_simple
-
-# Test Blocks
-python manage.py test home.tests.test_blocks_simple
 ```
 
-### Run Specific Test Classes
+Run only the browser tests:
 
 ```bash
-python manage.py test home.tests.test_home_page.HomePageTests
+python manage.py test home.tests.browser
 ```
 
-### Run with Verbose Output
+`./run_checks.sh` runs Ruff lint and format checks, the Django suite with its coverage gate, and `ty`.
 
-```bash
-python manage.py test home.tests -v 2
-```
+The suite also enforces 80% line coverage for first-party Python code in `beobgrp_site`, `home`, and `search`. Test modules and generated migrations are excluded; templates and static assets are outside Python coverage.
 
-## What the Tests Cover
+## Database and file isolation
 
-The tests focus on:
+The test settings generate a name of the form `beobgrp_test_<random suffix>` for each test process. Django creates and drops that exact database as part of the test-runner lifecycle. Concurrent invocations get independent names. Do not pass `--keepdb`, override the generated name, or point the test settings at the normal `beobgrp_site` database.
 
-1. **Model instantiation** - Ensure all models can be created with required fields
-2. **Configuration validation** - Check subpage_types and field existence  
-3. **Critical functionality** - Verify event types, required fields, block structures
-4. **API protection** - Detect breaking changes in Wagtail/Django APIs
+The test runner also uses a temporary media directory and temporary compressor output directory; both are removed when the command exits. Normal test failures and handled interrupts still run Django teardown. A force-killed process or machine shutdown may leave a database behind; check PostgreSQL for names with the `beobgrp_test_` prefix before manually removing any stale database.
 
-This approach prioritizes reliability and speed (~75ms execution time) over comprehensive integration testing.
+## Coverage
 
-### Test Coverage Details
-
-**HomePage (4 tests)**
-- Model instantiation
-- Subpage types configuration
-- StreamField body existence and content handling
-
-**EventPage & SingleEvent (5 tests)**
-- Model instantiation with required fields
-- Event type constants (Vortrag, Hybrid, Online, Beobachtungsabend, Ausflug)
-- Reservation logic fields
-- Required field existence (event_title, start_time, referent, abstract, etc.)
-
-**Gallery Models (6 tests)**
-- GalleryIndexPage, GalleryPage, PhotoPage instantiation
-- Subpage type hierarchies
-- Required field existence (description, photo, date)
-
-**Custom Blocks (3 tests)**
-- LinkBlock field structure (link_type, internal_page, external_url)
-- ImageWithCaptionBlock field structure
-
-**Anchor Links (15 tests)**
-- Anchor ID generation from various text inputs
-- Special character handling (umlauts, punctuation, spaces)
-- Anchor extraction from pages with StreamField content
-- Support across different page types (HomePage, EventPage)
-- Edge cases (empty body, duplicate headings, no headings)
-
-**Setup (3 tests)**
-- Basic Wagtail infrastructure (Page, Site creation)
-- Model imports
-
-## Test Approach
-
-These tests use Django's standard `TestCase` rather than Wagtail's `WagtailPageTestCase` for better reliability and performance. They focus on model structure and configuration rather than full integration testing.
-
-## Notes
-
-- Tests use the same database configuration as development (PostgreSQL)
-- Tests are isolated and can run in any order
-- Simplified approach avoids database hanging issues with complex Wagtail page hierarchies
-- Tests protect against API changes while remaining fast and reliable
+- Existing model, block, configuration, and anchor tests.
+- Admin login/logout and access restrictions.
+- HomePage StreamField editing, invalid multi-column validation, draft saving, and publishing through the Wagtail UI.
+- Blog-list ordering, visibility, excerpts, links, and empty state.
+- Multi-column nested content and responsive desktop/mobile behavior in Chromium.
+- Event editor validation and publishing, plus public event filters and reservation states.
+- Unhappy paths for overlong event abstracts, invalid event dates, broken links, unsupported media formats, and mismatched GIF/video types.
+- Gallery index, photo, and video navigation/rendering.
+- Image-library PNG uploads and GIF rejection.

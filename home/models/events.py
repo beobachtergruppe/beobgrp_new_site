@@ -11,6 +11,7 @@ from django.db import models
 from django.db.models import TextChoices
 from django.db.models.fields import BooleanField, CharField, DateTimeField
 from django.utils.dateparse import parse_datetime
+from django.utils.formats import date_format
 from django.utils.html import strip_tags
 from django.utils.text import slugify
 from django.utils.timezone import is_naive, localtime, make_aware, now
@@ -62,13 +63,9 @@ class SingleEventForm(WagtailAdminPageForm):
             abstract_field = self.fields["abstract"]
             abstract_field.max_length = ABSTRACT_MAX_LENGTH
             abstract_field.validators = [
-                validator
-                for validator in abstract_field.validators
-                if not isinstance(validator, MaxLengthValidator)
+                validator for validator in abstract_field.validators if not isinstance(validator, MaxLengthValidator)
             ]
-            abstract_field.validators.append(
-                RichTextMaxLengthValidator(ABSTRACT_MAX_LENGTH)
-            )
+            abstract_field.validators.append(RichTextMaxLengthValidator(ABSTRACT_MAX_LENGTH))
             abstract_field.error_messages["max_length"] = (
                 f"Zusammenfassung darf maximal {ABSTRACT_MAX_LENGTH} Zeichen lang sein."
             )
@@ -205,9 +202,7 @@ class SingleEvent(Page):
         max_length=EVENT_TITLE_MAX_LENGTH,
         default="",
         blank=True,
-        error_messages={
-            "max_length": f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."
-        },
+        error_messages={"max_length": f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."},
     )
     location: CharField = CharField(max_length=120, default="Deutsches Museum")
     referent: CharField = CharField(max_length=120, default="", blank=True)
@@ -316,6 +311,7 @@ class SingleEvent(Page):
         # Build body based on whether event has a real title or just the default
         # Use detailed format only for events with custom titles (not auto-assigned defaults)
         has_custom_title = self.event_title and self.event_title != _get_default_event_title(self.event_type)
+        formatted_start_time = date_format(self.start_time, r"l, \d\e\n d.m.y")
 
         if has_custom_title:
             # Detailed format for events with titles (Vortrag, Ausflug, etc.)
@@ -351,7 +347,7 @@ class SingleEvent(Page):
                 
                   {self.event_title}
                 {referent_line}{location_line}
-                am {self.start_time:%A, den %d.%m.%y} um {self.start_time:%H:%M} Uhr
+                am {formatted_start_time} um {self.start_time:%H:%M} Uhr
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...
@@ -362,10 +358,14 @@ class SingleEvent(Page):
         else:
             # Simple inline format for events without custom titles (e.g., Beobachtungsabend)
             location_str = f"im {self.location}" if self.location else ""
+            reservation_request = (
+                f"bitte um Anmeldung zum {self.event_type} {location_str} am "
+                f"{formatted_start_time} um {self.start_time:%H:%M} Uhr."
+            )
             body = textwrap.dedent(f"""
                 Liebe Beobachtergruppe,
                 
-                bitte um Anmeldung zum {self.event_type} {location_str} am {self.start_time:%A, den %d.%m.%y} um {self.start_time:%H:%M} Uhr.
+                {reservation_request}
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...
