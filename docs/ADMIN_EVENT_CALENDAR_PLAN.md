@@ -19,7 +19,7 @@ Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see
 | 7 | Reachable from the Wagtail admin sidebar | `register_admin_menu_item` hook in `home/wagtail_hooks/` |
 | 8 | Each event has a duration, so several non-overlapping events can share a date | `duration_minutes` field on `SingleEvent` (see "Scheduling rules") |
 | 9 | Colliding dates and times are prevented | Overlap check on create, move, copy, paste, and edit (see "Scheduling rules") |
-| 10 | Moderators can publish all pending new events in one step | "Publish All" button with a preview and confirmation (see "Publish All") |
+| 10 | Moderators can publish all unpublished `SingleEvent` pages in one step | "Publish All" button with a preview and confirmation (see "Publish All") |
 
 ## Existing code facts
 
@@ -100,12 +100,12 @@ Wagtail's create view does not prefill fields from query parameters. Prefilling 
 
 ### Publish All
 
-A moderator can publish all pending new events in one action, instead of publishing each event from its edit view.
+A moderator can publish all unpublished `SingleEvent` pages in one action, instead of publishing each event from its edit view.
 
-- **Who:** the button appears only in the calendar. A user can confirm the run only if they can publish every pending event (`page.permissions_for_user(user).can_publish()`). If they cannot publish one of them, the run does nothing and lists that event for checking.
-- **Which events:** only `SingleEvent` pages that have never been published (`first_published_at` is empty) and are not live. Other page types, and live events with unpublished changes, are not included; they are published from their edit view.
+- **Who:** the button appears only in the calendar. A user can confirm the run only if they can publish every unpublished event (`page.permissions_for_user(user).can_publish()`). If they cannot publish one of them, the run does nothing and lists that event for checking.
+- **Which events:** every `SingleEvent` page that is not live, whether it was never published or was unpublished after an earlier publish. The scope is not limited to the visible month. Other page types, and live events with unpublished changes, are not included; they are published from their edit view.
 - **Preview first:** the button opens a dialog that checks the whole set before anything is published. If there are no problems, it lists the events to publish. If there are problems, it lists a link to the edit view of each event that needs checking, and offers no confirm action.
-- **All or nothing:** the run publishes only when the preview shows no problems. A problem is any of: an overlap with a live event, an overlap between two pending events (both would become live together), a missing publish permission on one event, or a revision change since the preview. Any problem means nothing is published.
+- **All or nothing:** the run publishes only when the preview shows no problems. A problem is any of: an overlap with a live event, an overlap between two of the unpublished events being published (both would become live together), a missing publish permission on one event, or a revision change since the preview. Any problem means nothing is published.
 - **Confirm publishes what was previewed:** the confirm request sends each page id with the latest revision id from the preview. If any revision changed since the preview, the run publishes nothing and the preview is refreshed.
 - **Order and transaction:** the checks and all publishes run in one transaction under the same advisory lock as other writes, so a failure part way leaves nothing published. Events are published in start-time order.
 - **Same publish path:** each event is published the same way as from the edit view, so the publishing rule and any Wagtail workflow apply. Wagtail's page log should record each publish; verify this in the spike.
@@ -143,7 +143,7 @@ Calendar behaviour is tested in two layers, matching the split in [home/tests/RE
 - **Publishing rule:** publishing is blocked by overlap with a live event, including a cancelled one. It is allowed when the event only touches a live event, or overlaps only a draft.
 - **Copy and move:** title and slug are regenerated from the new start time. A rejected action leaves the source and target unchanged.
 - **Endpoints (Django test client):** range filtering; day assignment in `Europe/Berlin` for an event at 23:30 local and on a clock-change day; parent list contains only live `EventPage`s, ordered by latest update; `can_edit`, `can_copy`, and `can_move` follow page permissions; conflict responses name the conflicting event only when the user can view it.
-- **Publish All:** publishes only never-published, non-live `SingleEvent`s, and only when no problem exists. When any event overlaps a live or another pending event, or the user lacks publish permission on one, it publishes nothing and lists the events to check. A revision change after the preview also publishes nothing. A second run after success finds nothing to publish.
+- **Publish All:** publishes only non-live `SingleEvent`s, and only when no problem exists. When any event overlaps a live event or another event being published, or the user lacks publish permission on one, it publishes nothing and lists the events to check. A revision change after the preview also publishes nothing. A second run after success finds nothing to publish.
 - **Concurrency:** a `TransactionTestCase` with two threads creates overlapping events on PostgreSQL. Exactly one succeeds. This is the one threaded test, and it is only added if it runs reliably.
 
 ### Browser scenarios (Playwright, `home/tests/browser/test_admin_calendar.py`)
@@ -168,8 +168,8 @@ Use `WebsiteBrowserTestCase` and its login helpers, as `test_admin_events.py` do
 | 14 | Clock change day | An event at 01:30 local on the day the clocks change shows on that day, with the correct time on its public card. |
 | 15 | Responsive smoke | On a mobile viewport the calendar and dialog are usable, with no horizontal page overflow. |
 | 16 | Publish All with a conflict | The dialog lists a link to the edit view of each event that needs checking, offers no confirm action, and publishes nothing. |
-| 17 | Publish All success | After confirming, every pending event is published and appears on the public list. |
-| 18 | Publish All permission | An editor who cannot publish every pending event gets no confirm action, and the dialog lists the events to check. |
+| 17 | Publish All success | After confirming, every unpublished event is published and appears on the public list. |
+| 18 | Publish All permission | An editor who cannot publish every unpublished event gets no confirm action, and the dialog lists the events to check. |
 
 Scenarios 4 to 13 stay on separate test methods, so a failure in one does not hide the others.
 
@@ -207,6 +207,6 @@ These decisions affect implementation and should be confirmed before phase 3:
 - Every event has a duration. Overlapping create, move, copy, paste, and edit are rejected with a clear message. Touching events (one ends as the next starts) are allowed.
 - An event that overlaps a live event cannot be published. Published events never overlap each other.
 - Copies and moved events get a title and slug regenerated from their new start time.
-- A moderator can preview Publish All. If every pending `SingleEvent` can be published, it publishes them all in one step. If any cannot, it publishes nothing and lists links to the events to check.
+- A moderator can preview Publish All. If every unpublished `SingleEvent` can be published, it publishes them all in one step. If any cannot, it publishes nothing and lists links to the events to check.
 - Each event shows its type, title, and publication state; unpublishing is available and deletion is not.
 - Tests cover the endpoint behaviour, permissions, and timezone conversion; browser tests cover the main workflows.
