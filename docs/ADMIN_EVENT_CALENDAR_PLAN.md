@@ -19,6 +19,7 @@ Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see
 | 7 | Reachable from the Wagtail admin sidebar | `register_admin_menu_item` hook in `home/wagtail_hooks/` |
 | 8 | Each event has a duration, so several non-overlapping events can share a date | `duration_minutes` field on `SingleEvent` (see "Scheduling rules") |
 | 9 | Colliding dates and times are prevented | Overlap check on create, move, copy, paste, and edit (see "Scheduling rules") |
+| 10 | Moderators can publish all pending new events in one step | "Publish All" button with a preview and confirmation (see "Publish All") |
 
 ## Existing code facts
 
@@ -69,6 +70,7 @@ FullCalendar's "Scheduler" and resource-timeline features are premium. Do not us
   - `events/?start=…&end=…`: events in the visible range, each with `id`, `title`, `event_type`, `start`, `live`, `has_unpublished_changes`, `cancelled`, `booked_out`, `edit_url`, `unpublish_url`, and `can_edit`/`can_copy`/`can_move` flags computed from `page.permissions_for_user(user)`.
   - `parents/`: live `EventPage`s the user can add children to, ordered by `latest_revision_created_at` descending.
   - `paste/`, `move/`: server-side actions described below. Rejected requests return HTTP 409 with a German message. The message names the conflicting event only if the user can view it.
+  - `publish-all/preview/` (GET) and `publish-all/` (POST): the Publish All preview and confirmation, described below.
 - **Front end:** FullCalendar v7 (`dayGridMonth`, `timeGridWeek`, `timeGridDay`, `interaction`) with `timeZone` set to `Europe/Berlin`. Assets are vendored or installed via npm, following the existing `package.json` pattern (Bulma and Sass are already managed there). Do not load from a CDN.
 
 ### Showing publication state
@@ -96,6 +98,19 @@ Wagtail's create view does not prefill fields from query parameters. Prefilling 
 - **Copy and paste:** "Kopieren" stores the page id in the browser (`sessionStorage`). "Einfügen" on a day sends the id to the server, which calls `page.copy(to=parent, update_attrs={"start_time": ...}, keep_live=False, user=request.user)`. Copies are drafts by default. The copy keeps the source's duration and gets a title and slug regenerated from its new start time. The overlap check runs before the copy is created, so a conflicting paste creates nothing.
 - The server re-checks everything on paste or move: the source page still exists, the user can copy or move it, the target is a live `EventPage`, the user can add children there, and the new interval does not overlap another event.
 
+### Publish All
+
+A moderator can publish all pending new events in one action, instead of publishing each event from its edit view.
+
+- **Who:** the button appears only in the calendar. A user can confirm the run only if they can publish every pending event (`page.permissions_for_user(user).can_publish()`). If they cannot publish one of them, the run does nothing and lists that event for checking.
+- **Which events:** only `SingleEvent` pages that have never been published (`first_published_at` is empty) and are not live. Other page types, and live events with unpublished changes, are not included; they are published from their edit view.
+- **Preview first:** the button opens a dialog that checks the whole set before anything is published. If there are no problems, it lists the events to publish. If there are problems, it lists a link to the edit view of each event that needs checking, and offers no confirm action.
+- **All or nothing:** the run publishes only when the preview shows no problems. A problem is any of: an overlap with a live event, an overlap between two pending events (both would become live together), a missing publish permission on one event, or a revision change since the preview. Any problem means nothing is published.
+- **Confirm publishes what was previewed:** the confirm request sends each page id with the latest revision id from the preview. If any revision changed since the preview, the run publishes nothing and the preview is refreshed.
+- **Order and transaction:** the checks and all publishes run in one transaction under the same advisory lock as other writes, so a failure part way leaves nothing published. Events are published in start-time order.
+- **Same publish path:** each event is published the same way as from the edit view, so the publishing rule and any Wagtail workflow apply. Wagtail's page log should record each publish; verify this in the spike.
+- **One-time:** this is a single user action. It does not publish events later on its own.
+
 ## Risks and things to verify in the spike
 
 1. **Slug and title on copy and move:** title and slug are regenerated from the new `start_time` on every copy and move, never inherited from the source. The overlap rule prevents two events from sharing a start time, and titles use minute precision in local time, so titles and slugs stay unique. Verify in the spike whether Wagtail's `copy()` adjusts slugs itself, and make sure the regenerated values are stored in the revision before `publish()`.
@@ -107,14 +122,15 @@ Wagtail's create view does not prefill fields from query parameters. Prefilling 
 7. **Concurrent saves:** two editors can create overlapping events at the same moment. The advisory lock in Scheduling rules is what prevents this. Test it, or document the limitation if a test is not practical.
 8. **Unpublished edits:** Wagtail stores unpublished changes in revisions, while the `SingleEvent` row holds the last published or created values. The row-based overlap check therefore cannot see unsaved revision values. An overlap between two unpublished changes can go undetected until one of them is published, and the publishing rule then blocks it. Verify in the spike which Wagtail hook or method covers every publish path: the edit view, workflow approval, and scheduled publishing (`go_live_at`), if used.
 9. **Public URLs:** changing the date of a live event changes its slug and therefore its public URL. This is accepted. Event pages have no public content of their own, and nothing links to them: the public UI shows events only as cards in event list blocks, which link to the parent `EventPage` anchor. No redirects are planned.
+10. **Bulk publish and workflows:** if a Wagtail moderation workflow applies to these pages, Publish All must submit for approval rather than bypass it. Check the workflow settings in the spike.
 
 ## Delivery phases
 
 1. **Spike:** add the menu item and a read-only month view using FullCalendar v7. Confirm asset loading, timezone, and the create-form prefill mechanism. Document results in this file.
-2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
+2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
 3. **Create:** click-to-create dialog, parent picker, and draft creation with redirect to edit. Test the parent list ordering, that only live `EventPage`s are offered, and that overlapping creates are rejected.
 4. **Move and copy/paste:** drag-to-move and clipboard copy/paste, with server-side revalidation and overlap rejection. Cover title and slug regeneration, the live-page cases, concurrent saves where practical, and publish blocking for overlapping events.
-5. **Status, unpublish, and polish:** publication-state legend, unpublish links, German UI labels, and responsive layout.
+5. **Status, unpublish, Publish All, and polish:** publication-state legend, unpublish links, the Publish All preview and confirmation, German UI labels, and responsive layout.
 6. **Browser tests and docs:** add Playwright coverage for the calendar to phase 3 of [ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md](./ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md). Update the admin documentation.
 
 ## Testing
@@ -127,6 +143,7 @@ Calendar behaviour is tested in two layers, matching the split in [home/tests/RE
 - **Publishing rule:** publishing is blocked by overlap with a live event, including a cancelled one. It is allowed when the event only touches a live event, or overlaps only a draft.
 - **Copy and move:** title and slug are regenerated from the new start time. A rejected action leaves the source and target unchanged.
 - **Endpoints (Django test client):** range filtering; day assignment in `Europe/Berlin` for an event at 23:30 local and on a clock-change day; parent list contains only live `EventPage`s, ordered by latest update; `can_edit`, `can_copy`, and `can_move` follow page permissions; conflict responses name the conflicting event only when the user can view it.
+- **Publish All:** publishes only never-published, non-live `SingleEvent`s, and only when no problem exists. When any event overlaps a live or another pending event, or the user lacks publish permission on one, it publishes nothing and lists the events to check. A revision change after the preview also publishes nothing. A second run after success finds nothing to publish.
 - **Concurrency:** a `TransactionTestCase` with two threads creates overlapping events on PostgreSQL. Exactly one succeeds. This is the one threaded test, and it is only added if it runs reliably.
 
 ### Browser scenarios (Playwright, `home/tests/browser/test_admin_calendar.py`)
@@ -150,6 +167,9 @@ Use `WebsiteBrowserTestCase` and its login helpers, as `test_admin_events.py` do
 | 13 | Unpublish, no delete | Unpublish is available and changes the legend to draft. No delete control appears on the calendar. |
 | 14 | Clock change day | An event at 01:30 local on the day the clocks change shows on that day, with the correct time on its public card. |
 | 15 | Responsive smoke | On a mobile viewport the calendar and dialog are usable, with no horizontal page overflow. |
+| 16 | Publish All with a conflict | The dialog lists a link to the edit view of each event that needs checking, offers no confirm action, and publishes nothing. |
+| 17 | Publish All success | After confirming, every pending event is published and appears on the public list. |
+| 18 | Publish All permission | An editor who cannot publish every pending event gets no confirm action, and the dialog lists the events to check. |
 
 Scenarios 4 to 13 stay on separate test methods, so a failure in one does not hide the others.
 
@@ -163,7 +183,7 @@ Scenarios 4 to 13 stay on separate test methods, so a failure in one does not hi
 
 ### Delivery
 
-Each browser scenario lands with the phase that adds its feature: 4 to 6 with create (phase 3), 7 to 10 with move and copy/paste (phase 4), 11 to 12 with publishing rules (phase 2 or 4), and 1, 2, 3, 13, 14, and 15 with the read view and polish (phases 1 and 5). Update the coverage list in [home/tests/README.md](/home/jdj/projecten/websites/beobgrp_new_site/home/tests/README.md) in phase 6.
+Each browser scenario lands with the phase that adds its feature: 4 to 6 with create (phase 3), 7 to 10 with move and copy/paste (phase 4), 11 to 12 with publishing rules (phase 2 or 4), and 1, 2, 3, 13, 14, and 15 with the read view and polish (phases 1 and 5). Scenarios 16 to 18 land with Publish All (phase 5). Update the coverage list in [home/tests/README.md](/home/jdj/projecten/websites/beobgrp_new_site/home/tests/README.md) in phase 6.
 
 
 ## Open questions
@@ -187,5 +207,6 @@ These decisions affect implementation and should be confirmed before phase 3:
 - Every event has a duration. Overlapping create, move, copy, paste, and edit are rejected with a clear message. Touching events (one ends as the next starts) are allowed.
 - An event that overlaps a live event cannot be published. Published events never overlap each other.
 - Copies and moved events get a title and slug regenerated from their new start time.
+- A moderator can preview Publish All. If every pending `SingleEvent` can be published, it publishes them all in one step. If any cannot, it publishes nothing and lists links to the events to check.
 - Each event shows its type, title, and publication state; unpublishing is available and deletion is not.
 - Tests cover the endpoint behaviour, permissions, and timezone conversion; browser tests cover the main workflows.
