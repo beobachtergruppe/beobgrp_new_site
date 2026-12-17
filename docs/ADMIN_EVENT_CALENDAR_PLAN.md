@@ -4,29 +4,42 @@ Tracks GitHub issue [#91](https://github.com/beobachtergruppe/beobgrp_new_site/i
 
 ## Goal
 
-Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see, create, copy, move, and unpublish `SingleEvent` pages. Events are never deleted; unpublishing is the way to take them out of circulation.
+Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see, create, copy, move, and unpublish `SingleEvent` pages. Events are never deleted; unpublishing is the way to take them out of circulation. Each event has a duration, and events may not overlap in time.
 
-## Requirements (from the issue)
+## Requirements (from the issue and review)
 
 | # | Requirement | Planned approach |
 |---|-------------|------------------|
 | 1 | Click a date to create a new `SingleEvent` | Click handler opens a create form prefilled with the clicked date (see "Creating events") |
 | 2 | Choose the parent page for the new event from a list | Parent picker lists live `EventPage`s, ordered by `latest_revision_created_at` descending |
-| 3 | Copy, move, and paste events | Drag to move; copy/paste via a clipboard (see "Copy, move, paste") |
+| 3 | Copy, move, and paste events | Drag to move; copy/paste via a clipboard; overlapping results are rejected (see "Copy, move, paste") |
 | 4 | Events are not deleted; unpublishing is easy | No delete action; unpublish links to Wagtail's existing unpublish view |
 | 5 | Calendar clearly shows which events are published | Visual state per event (published, draft, unpublished changes) |
 | 6 | Event type and title are shown | Calendar event label built from `event_type` and `event_title`/`title` |
 | 7 | Reachable from the Wagtail admin sidebar | `register_admin_menu_item` hook in `home/wagtail_hooks/` |
+| 8 | Each event has a duration, so several non-overlapping events can share a date | `duration_minutes` field on `SingleEvent` (see "Scheduling rules") |
+| 9 | Colliding dates and times are prevented | Overlap check on create, move, copy, paste, and edit (see "Scheduling rules") |
 
 ## Existing code facts
 
-- `SingleEvent` (`home/models/events.py`) has `start_time` (`DateTimeField`), `event_type`, `event_title`, `cancelled`, `booked_out`, and `needs_reservation`. It inherits from `Page`.
-- `SingleEvent.save()` and `clean()` regenerate `title` and `slug` from `start_time` and `event_title`. Changing a date therefore changes the title and slug as well.
+- `SingleEvent` (`home/models/events.py`) has `start_time` (`DateTimeField`), `event_type`, `event_title`, `cancelled`, `booked_out`, and `needs_reservation`. It inherits from `Page`. It has no end time or duration yet.
+- `SingleEvent.save()` and `clean()` regenerate `title` and `slug` from `start_time` and `event_title`. Changing a date therefore changes the title and slug as well. Titles use local time in the `%Y-%m-%d %H:%M` format (`_get_page_title`).
 - `SingleEvent` is only allowed under `EventPage` (`EventPage.subpage_types` in `home/models/events.py`). That makes `EventPage` the only valid parent type for the picker and for paste targets.
 - `home/wagtail_hooks/` contains only an empty `__init__.py`, so there are no existing admin hooks to extend.
 - `settings.TIME_ZONE` is `"UTC"` (`beobgrp_site/settings/base.py`), while the site content is German and events are local. Day assignment for click-to-create and drag-to-move must use the local timezone, not UTC.
 - Ordering by latest update already appears in `CommonContextMixin` (`home/models/common.py`), which uses `latest_revision_created_at` and falls back to `first_published_at`. The parent picker should use the same rule.
 - Installed versions: Wagtail 8.1, Django 6.1.3 (`requirements.txt`).
+
+## Scheduling rules
+
+- **Duration:** `SingleEvent` gets a required `duration_minutes` integer field. It is stored in 15-minute steps, between 15 and 1440 minutes. The migration backfills existing events with the proposed default of 120 minutes (see Open questions).
+- **Interval:** an event occupies `[start_time, start_time + duration)`. The end is exclusive, so one event may end exactly when the next one starts.
+- **Overlap rule:** an event is rejected if its interval overlaps the interval of any other `SingleEvent`. The check ignores the event being changed, so an event can be moved within its own slot. Identical start times always overlap, so duplicate start times are impossible.
+- **Scope:** the check covers all `SingleEvent` pages, across all `EventPage` parents (proposed; see Open questions).
+- **Where it runs:** the calendar create, move, copy, and paste endpoints all use the same validation. `SingleEvent.clean()` runs it too, so the Wagtail edit form enforces it. The publishing rule is enforced on every publish path. A rejected action changes nothing, so validation happens before any write.
+- **Publishing:** an event cannot be published if its interval overlaps the interval of any other live `SingleEvent`. Cancelled and booked-out events count, because they stay public. The check uses the revision being published, not the stored row. Published events therefore never overlap each other. Overlaps between unpublished events are not blocked until one of them is published.
+- **Concurrency:** the check and the write run in one transaction that first takes a PostgreSQL advisory lock (`pg_advisory_xact_lock`) on a fixed key. Two simultaneous saves therefore cannot both pass the check.
+- **Title and slug:** any create, copy, move, or edit that changes `start_time` regenerates `title` and `slug`. A copy never keeps the source's title or slug.
 
 ## Library evaluation
 
@@ -55,7 +68,7 @@ FullCalendar's "Scheduler" and resource-timeline features are premium. Do not us
 - **JSON endpoints** (all require login and CSRF protection on writes):
   - `events/?start=…&end=…`: events in the visible range, each with `id`, `title`, `event_type`, `start`, `live`, `has_unpublished_changes`, `cancelled`, `booked_out`, `edit_url`, `unpublish_url`, and `can_edit`/`can_copy`/`can_move` flags computed from `page.permissions_for_user(user)`.
   - `parents/`: live `EventPage`s the user can add children to, ordered by `latest_revision_created_at` descending.
-  - `paste/`, `move/`: server-side actions described below.
+  - `paste/`, `move/`: server-side actions described below. Rejected requests return HTTP 409 with a German message. The message names the conflicting event only if the user can view it.
 - **Front end:** FullCalendar v7 (`dayGridMonth`, `timeGridWeek`, `timeGridDay`, `interaction`) with `timeZone` set to `Europe/Berlin`. Assets are vendored or installed via npm, following the existing `package.json` pattern (Bulma and Sass are already managed there). Do not load from a CDN.
 
 ### Showing publication state
@@ -71,57 +84,108 @@ The legend sits above the calendar. The state comes from `Page.live` and `Page.h
 
 ### Creating events
 
-1. Clicking a day opens a small dialog: event type, optional title, parent `EventPage` picker, and time. The time defaults to a value to be decided (see Open questions).
-2. On submit, the server creates the event through Wagtail's normal page workflow: `parent.add_child(instance=...)` followed by `save_revision()`. The event is saved as a draft, so nothing becomes public without an explicit publish.
+1. Clicking a day opens a small dialog: event type, optional title, parent `EventPage` picker, start time, and duration. The defaults for start time and duration are to be decided (see Open questions).
+2. On submit, the server creates the event through Wagtail's normal page workflow: `parent.add_child(instance=...)` followed by `save_revision()`. The event is saved as a draft, so nothing becomes public without an explicit publish. The overlap check runs first, inside the locked transaction described under Scheduling rules. A conflict rejects the request and creates nothing.
 3. The response redirects to Wagtail's edit view for the new page, so editors can fill in the rest of the fields.
 
 Wagtail's create view does not prefill fields from query parameters. Prefilling therefore needs a small wrapper view or a `before_create_page`-style hook. Confirm the exact mechanism during the spike.
 
 ### Copy, move, paste
 
-- **Move (drag and drop):** dropping an event on another day changes `start_time` to that day, keeping the time of day. If the target parent is different, it also moves the page. The change is applied as a new revision; live pages are republished only if the user confirms (see Open questions). Do not write to the database directly, because that bypasses revisions and the `save()` logic that regenerates title and slug.
-- **Copy and paste:** "Kopieren" stores the page id in the browser (`sessionStorage`). "Einfügen" on a day sends the id to the server, which calls `page.copy(to=parent, update_attrs={"start_time": ...}, keep_live=False, user=request.user)`. Copies are drafts by default.
-- The server re-checks everything on paste or move: the source page still exists, the user can copy or move it, the target is a live `EventPage`, and the user can add children there.
+- **Move (drag and drop):** dropping an event on another day changes `start_time` to that day, keeping the time of day and the duration. If the target parent is different, it also moves the page. The overlap check excludes the event itself, and a conflicting move is rejected. On success, `title` and `slug` are regenerated from the new start time. The change is applied as a new revision; live pages are republished only if the user confirms (see Open questions). Do not write to the database directly, because that bypasses revisions and the `save()` logic that regenerates title and slug.
+- **Copy and paste:** "Kopieren" stores the page id in the browser (`sessionStorage`). "Einfügen" on a day sends the id to the server, which calls `page.copy(to=parent, update_attrs={"start_time": ...}, keep_live=False, user=request.user)`. Copies are drafts by default. The copy keeps the source's duration and gets a title and slug regenerated from its new start time. The overlap check runs before the copy is created, so a conflicting paste creates nothing.
+- The server re-checks everything on paste or move: the source page still exists, the user can copy or move it, the target is a live `EventPage`, the user can add children there, and the new interval does not overlap another event.
 
 ## Risks and things to verify in the spike
 
-1. **Slug collisions:** `SingleEvent` slugs derive from the title, which includes the date. Two events with the same type, title, and start time under the same parent can clash. Confirm whether `copy()` raises or renames, and decide how the UI reports it.
+1. **Slug and title on copy and move:** title and slug are regenerated from the new `start_time` on every copy and move, never inherited from the source. The overlap rule prevents two events from sharing a start time, and titles use minute precision in local time, so titles and slugs stay unique. Verify in the spike whether Wagtail's `copy()` adjusts slugs itself, and make sure the regenerated values are stored in the revision before `publish()`.
 2. **Live pages:** a move or copy that changes `start_time` on a live page must go through a revision, not a bare `save()`. Verify the `save_revision()` and `publish()` behaviour in Wagtail 8.1.
 3. **Timezone:** `TIME_ZONE` is `UTC`. Convert `start_time` to `Europe/Berlin` for both day assignment and display. Check how `_get_page_title` formats times so titles and calendar labels agree.
 4. **Permissions:** the parent picker must only offer pages where the user can add children. Event listings must hide events the user cannot view or edit.
 5. **Calendar library version:** FullCalendar v7 requires `temporal-polyfill`. Check that this works with the project's static pipeline (`django-compressor`, `whitenoise`) and its CSP settings.
 6. **Admin styling:** keep the calendar's CSS scoped (for example under one root class) so it does not change the Wagtail admin.
+7. **Concurrent saves:** two editors can create overlapping events at the same moment. The advisory lock in Scheduling rules is what prevents this. Test it, or document the limitation if a test is not practical.
+8. **Unpublished edits:** Wagtail stores unpublished changes in revisions, while the `SingleEvent` row holds the last published or created values. The row-based overlap check therefore cannot see unsaved revision values. An overlap between two unpublished changes can go undetected until one of them is published, and the publishing rule then blocks it. Verify in the spike which Wagtail hook or method covers every publish path: the edit view, workflow approval, and scheduled publishing (`go_live_at`), if used.
+9. **Public URLs:** changing the date of a live event changes its slug and therefore its public URL. This is accepted. Event pages have no public content of their own, and nothing links to them: the public UI shows events only as cards in event list blocks, which link to the parent `EventPage` anchor. No redirects are planned.
 
 ## Delivery phases
 
 1. **Spike:** add the menu item and a read-only month view using FullCalendar v7. Confirm asset loading, timezone, and the create-form prefill mechanism. Document results in this file.
-2. **Read API:** implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, and permission cases.
-3. **Create:** click-to-create dialog, parent picker, and draft creation with redirect to edit. Test the parent list ordering and that only live `EventPage`s are offered.
-4. **Move and copy/paste:** drag-to-move and clipboard copy/paste, with server-side revalidation. Cover the slug-collision and live-page cases.
+2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
+3. **Create:** click-to-create dialog, parent picker, and draft creation with redirect to edit. Test the parent list ordering, that only live `EventPage`s are offered, and that overlapping creates are rejected.
+4. **Move and copy/paste:** drag-to-move and clipboard copy/paste, with server-side revalidation and overlap rejection. Cover title and slug regeneration, the live-page cases, concurrent saves where practical, and publish blocking for overlapping events.
 5. **Status, unpublish, and polish:** publication-state legend, unpublish links, German UI labels, and responsive layout.
 6. **Browser tests and docs:** add Playwright coverage for the calendar to phase 3 of [ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md](./ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md). Update the admin documentation.
 
 ## Testing
 
-- Unit-level Django tests (existing style in `home/tests/`): endpoint filtering, parent ordering, permission checks, timezone conversion, and move/copy revalidation.
-- Browser tests (Playwright, per the CMS test plan): open the calendar from the sidebar, create a draft by clicking a day, copy and paste an event, move an event to another day, and verify the publication-state legend.
-- Use the same PostgreSQL test harness described in the CMS test plan.
+Calendar behaviour is tested in two layers, matching the split in [home/tests/README.md](/home/jdj/projecten/websites/beobgrp_new_site/home/tests/README.md). Each rule is tested once, at the lowest layer that can show it. Browser tests cover user-visible flows only, so they don't repeat the edge cases from the rule tests.
+
+### Rule and endpoint tests (Django `TestCase`, no browser)
+
+- **Overlap rule:** touching events are allowed; overlapping events are rejected for create, move, copy, paste, and edit; an event does not conflict with itself; overlaps across different parents are rejected; duration bounds (15 to 1440 minutes, 15-minute steps) are enforced.
+- **Publishing rule:** publishing is blocked by overlap with a live event, including a cancelled one. It is allowed when the event only touches a live event, or overlaps only a draft.
+- **Copy and move:** title and slug are regenerated from the new start time. A rejected action leaves the source and target unchanged.
+- **Endpoints (Django test client):** range filtering; day assignment in `Europe/Berlin` for an event at 23:30 local and on a clock-change day; parent list contains only live `EventPage`s, ordered by latest update; `can_edit`, `can_copy`, and `can_move` follow page permissions; conflict responses name the conflicting event only when the user can view it.
+- **Concurrency:** a `TransactionTestCase` with two threads creates overlapping events on PostgreSQL. Exactly one succeeds. This is the one threaded test, and it is only added if it runs reliably.
+
+### Browser scenarios (Playwright, `home/tests/browser/test_admin_calendar.py`)
+
+Use `WebsiteBrowserTestCase` and its login helpers, as `test_admin_events.py` does. Create the authoring data under test through the UI. Use ORM fixtures only for pre-existing events that are the context for a scenario. Each scenario below is one test method, or a small group of methods.
+
+| # | Scenario | Key assertions |
+|---|----------|----------------|
+| 1 | Access | An editor with page rights sees "Kalender" in the sidebar and can open it. A user without admin access is redirected to login. |
+| 2 | Month view | An event shows its type and title on the correct local day. An event at 23:30 local stays on its local day, not the UTC day. |
+| 3 | Publication legend | Draft, published, published with unpublished changes, and cancelled each show the matching legend label. |
+| 4 | Create from a day | Clicking a day opens the dialog. The parent picker lists only live `EventPage`s, newest update first. Saving opens the edit view, and the event is a draft that is not on the public list. |
+| 5 | Create overlapping | The dialog shows an error that names the conflicting event. The calendar does not change. |
+| 6 | Two events on one day | A morning and an afternoon event both appear. Events that touch (10:00 to 12:00 and 12:00 to 14:00) are both accepted. |
+| 7 | Copy and paste | Copying an event and pasting it on another day creates a draft with a new title. The original is unchanged. |
+| 8 | Paste onto overlap | The paste is rejected with a message, and the calendar shows no new event. |
+| 9 | Drag to move | Dragging an event to another day moves it, and the calendar shows the new title. |
+| 10 | Drag onto overlap | The event returns to its original day and a message is shown. |
+| 11 | Publish blocked | Publishing an event that overlaps a live event from the edit view shows an error naming the live event. The event stays a draft. |
+| 12 | Publish allowed | Publishing an event that only touches a live event succeeds. The event card appears on the public event list with the correct start time. |
+| 13 | Unpublish, no delete | Unpublish is available and changes the legend to draft. No delete control appears on the calendar. |
+| 14 | Clock change day | An event at 01:30 local on the day the clocks change shows on that day, with the correct time on its public card. |
+| 15 | Responsive smoke | On a mobile viewport the calendar and dialog are usable, with no horizontal page overflow. |
+
+Scenarios 4 to 13 stay on separate test methods, so a failure in one does not hide the others.
+
+### Selectors, dates, and data
+
+- The calendar must expose accessible names: each day cell and event includes its date, type, title, and status, and every dialog field has a label. Tests use `get_by_role` and `get_by_label`. Add `data-` attributes only where accessible names are not enough.
+- Open the calendar on a known month with a query parameter (for example `?date=YYYY-MM`), so tests do not depend on today's date. Use dates in the future, and pick a month per test.
+- Each test creates its own parent `EventPage` and uses unique title tokens, as the CMS plan requires.
+- Check drag-and-drop in the spike. If Chromium drag is flaky, keep one drag test in the browser layer and cover the move rules in the endpoint tests.
+- Capture screenshots, traces, and browser console errors on failure, as the CMS plan requires.
+
+### Delivery
+
+Each browser scenario lands with the phase that adds its feature: 4 to 6 with create (phase 3), 7 to 10 with move and copy/paste (phase 4), 11 to 12 with publishing rules (phase 2 or 4), and 1, 2, 3, 13, 14, and 15 with the read view and polish (phases 1 and 5). Update the coverage list in [home/tests/README.md](/home/jdj/projecten/websites/beobgrp_new_site/home/tests/README.md) in phase 6.
+
 
 ## Open questions
 
 These decisions affect implementation and should be confirmed before phase 3:
 
-1. **Default time** for click-to-create (for example 19:00), or should the dialog require a time?
+1. **Defaults** for click-to-create: start time (for example 19:00) and duration (proposed 120 minutes, also used as the migration backfill). Or should the dialog require both?
 2. **Moving live events:** should a moved live event stay live at its new date immediately, or be saved as a draft that needs publishing?
 3. **Copies:** draft (proposed default) or immediately live?
 4. **Cross-parent moves:** should dragging be allowed between different `EventPage`s, or only between dates within one parent?
 5. **Recurring events:** out of scope for now. Confirm this, since it is the main reason to consider `django-scheduler`.
 6. **Visibility:** should every user with page edit rights see all events, or only events under pages they can edit?
+7. **Overlap scope:** proposed: an event conflicts with any other `SingleEvent`, across all parents. Or should each `EventPage` have its own schedule?
+8. **Public end time:** should the public event list show the end time as well as the start time?
 
 ## Completion criteria
 
 - The "Kalender" menu entry opens a month view of all `SingleEvent`s the user can see, in local time.
 - Clicking a day creates a draft `SingleEvent` under a chosen live `EventPage`, and the editor lands on the edit view.
 - Copy, paste, and drag-to-move work, and the server rejects actions the user is not allowed to perform.
+- Every event has a duration. Overlapping create, move, copy, paste, and edit are rejected with a clear message. Touching events (one ends as the next starts) are allowed.
+- An event that overlaps a live event cannot be published. Published events never overlap each other.
+- Copies and moved events get a title and slug regenerated from their new start time.
 - Each event shows its type, title, and publication state; unpublishing is available and deletion is not.
 - Tests cover the endpoint behaviour, permissions, and timezone conversion; browser tests cover the main workflows.
