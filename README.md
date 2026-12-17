@@ -278,6 +278,7 @@ VERSION=1.2.2  # Example version
 ```
 
 Both development and production builds use this same version. Update this file when you want to build and deploy new versions.
+The pull-request workflow requires the numeric `major.minor.patch` version to be higher than the target branch's version.
 
 ### Default Site and Development Banner
 

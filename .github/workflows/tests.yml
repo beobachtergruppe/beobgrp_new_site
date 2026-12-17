@@ -28,6 +28,35 @@ jobs:
       WAGTAIL_DB_PASSWORD: test-password
     steps:
       - uses: actions/checkout@v4
+      - name: Check VERSION is higher than target branch
+        shell: bash
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+
+          version_regex='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          pr_version="$(sed -n 's/^VERSION=//p' VERSION)"
+          base_version="$(git show FETCH_HEAD:VERSION | sed -n 's/^VERSION=//p')"
+
+          if [[ ! "$pr_version" =~ $version_regex ]]; then
+            echo "::error::Pull request VERSION '$pr_version' must be numeric major.minor.patch."
+            exit 1
+          fi
+          if [[ ! "$base_version" =~ $version_regex ]]; then
+            echo "::error::Target branch $BASE_REF VERSION '$base_version' must be numeric major.minor.patch."
+            exit 1
+          fi
+
+          highest_version="$(printf '%s\n%s\n' "$base_version" "$pr_version" | LC_ALL=C sort -V | tail -n 1)"
+
+          if [[ "$pr_version" == "$base_version" || "$highest_version" != "$pr_version" ]]; then
+            echo "::error::VERSION must be higher than target branch $BASE_REF ($base_version); pull request has $pr_version."
+            exit 1
+          fi
+
+          echo "VERSION check passed: $pr_version is higher than $base_version."
       - uses: actions/setup-python@v6
         with:
           python-version: "3.15.2"
