@@ -248,6 +248,19 @@ def validate_duration_step(value):
         raise ValidationError(f"Die Dauer muss in Schritten von {DURATION_STEP_MINUTES} Minuten angegeben werden.")
 
 
+# Shared by the model field and the calendar actions, so both enforce the same duration rules.
+DURATION_VALIDATORS = [
+    MinValueValidator(DURATION_MIN_MINUTES, f"Die Dauer muss mindestens {DURATION_MIN_MINUTES} Minuten betragen."),
+    MaxValueValidator(DURATION_MAX_MINUTES, "Die Dauer darf höchstens 24 Stunden betragen."),
+    validate_duration_step,
+]
+
+
+def validate_duration(minutes):
+    for validator in DURATION_VALIDATORS:
+        validator(minutes)
+
+
 def events_on_default_site():
     """Events under the root page of the default Wagtail site, the only events the calendar manages."""
     site = Site.objects.filter(is_default_site=True).select_related("root_page").first()
@@ -341,13 +354,7 @@ class SingleEvent(Page):
     needs_reservation: BooleanField = BooleanField(default=True)
     duration_minutes: PositiveIntegerField = PositiveIntegerField(
         default=120,
-        validators=[
-            MinValueValidator(
-                DURATION_MIN_MINUTES, f"Die Dauer muss mindestens {DURATION_MIN_MINUTES} Minuten betragen."
-            ),
-            MaxValueValidator(DURATION_MAX_MINUTES, "Die Dauer darf höchstens 24 Stunden betragen."),
-            validate_duration_step,
-        ],
+        validators=DURATION_VALIDATORS,
     )
 
     content_panels = [

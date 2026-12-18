@@ -10,6 +10,7 @@ from home.models.events import (
     SingleEvent,
     find_overlapping_events,
     overlap_message,
+    validate_duration,
 )
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -101,7 +102,7 @@ def create_event(parent, *, event_type, event_title, day, start_time, duration_m
     if len(event_title) > EVENT_TITLE_MAX_LENGTH:
         raise ValueError(f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein.")
     try:
-        SingleEvent._meta.get_field("duration_minutes").run_validators(duration_minutes)
+        validate_duration(duration_minutes)
     except ValidationError as error:
         raise ValueError(" ".join(error.messages)) from error
 
