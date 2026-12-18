@@ -10,6 +10,7 @@ from home.models.events import (
     SingleEvent,
     find_overlapping_events,
     overlap_message,
+    page_shows_event_list,
     validate_duration,
 )
 
@@ -94,7 +95,8 @@ def create_event(parent, *, event_type, event_title, day, start_time, duration_m
     """
     if not parent.permissions_for_user(user).can_add_subpage():
         raise PermissionDenied
-    if event_type not in EventTypes.values:
+    if not page_shows_event_list(parent):
+        raise ValueError("Diese Seite zeigt keine Veranstaltungsliste an. Events können nur darunter angelegt werden.")
         raise ValueError("Ungültige Art der Veranstaltung.")
     event_title = event_title.strip()
     if event_type != EventTypes.OBSERVE and not event_title:

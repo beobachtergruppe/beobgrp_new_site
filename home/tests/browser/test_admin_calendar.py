@@ -19,7 +19,11 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
         # Browser tests flush the database after each test, which removes the migration-created pages.
         migration.create_top_level_pages(apps, None)
         self.event_page = homepage.add_child(
-            instance=EventPage(title="Kalender Termine", slug="kalender-termine", body=[])
+            instance=EventPage(
+                title="Kalender Termine",
+                slug="kalender-termine",
+                body=[("event_list", {"event_type": []})],
+            )
         )
         # Create data before starting the browser: Playwright's sync API blocks ORM calls afterwards.
         event_start = timezone.localtime(timezone.now()).replace(hour=12, minute=0, second=0, microsecond=0)

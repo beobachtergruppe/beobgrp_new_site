@@ -21,7 +21,9 @@ from django.utils.timezone import is_naive, localtime, make_aware, now
 from wagtail.admin.forms.pages import WagtailAdminPageForm
 from wagtail.admin.panels.field_panel import FieldPanel
 from wagtail.blocks.field_block import MultipleChoiceBlock
-from wagtail.blocks.struct_block import StructBlock
+from wagtail.blocks.list_block import ListValue
+from wagtail.blocks.stream_block import StreamValue
+from wagtail.blocks.struct_block import StructBlock, StructValue
 from wagtail.fields import RichTextField, StreamField
 from wagtail.models import Page, Site
 from wagtail.rich_text import RichTextMaxLengthValidator
@@ -580,6 +582,24 @@ class EventListBlock(StructBlock):
 
 blocks_for_event_body = deepcopy(gen_body_content)
 blocks_for_event_body.append(("event_list", EventListBlock()))
+
+
+def page_shows_event_list(page):
+    """True if the page body contains an event list block, also inside a layout.
+
+    Only such pages show their child events, so only they can be parents for calendar events.
+    """
+    return _contains_event_list(page.body)
+
+
+def _contains_event_list(value):
+    if isinstance(value, StreamValue):
+        return any(child.block_type == "event_list" or _contains_event_list(child.value) for child in value)
+    if isinstance(value, StructValue):
+        return any(_contains_event_list(item) for item in value.values())
+    if isinstance(value, ListValue):
+        return any(_contains_event_list(item) for item in value)
+    return False
 
 
 class EventPage(CommonContextMixin, SidebarPromotionMixin, Page):

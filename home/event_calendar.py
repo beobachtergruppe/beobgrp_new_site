@@ -20,6 +20,7 @@ from home.models.events import (
     archive_event,
     events_on_default_site,
     move_event_to_trash,
+    page_shows_event_list,
     unpublish_event,
 )
 
@@ -165,7 +166,11 @@ def event_calendar_parents(request):
     pages = _default_site_event_pages().order_by(
         F("latest_revision_created_at").desc(nulls_last=True), "-first_published_at"
     )
-    allowed = [page for page in pages if page.permissions_for_user(request.user).can_add_subpage()]
+    allowed = [
+        page
+        for page in pages
+        if page_shows_event_list(page) and page.permissions_for_user(request.user).can_add_subpage()
+    ]
     return JsonResponse([{"id": page.pk, "title": page.title} for page in allowed], safe=False)
 
 

@@ -22,7 +22,13 @@ class EventActionTests(TestCase):
         )
         Site.objects.filter(is_default_site=True).update(is_default_site=False)
         Site.objects.create(hostname="actions.test", root_page=self.homepage, is_default_site=True)
-        self.event_page = self.homepage.add_child(instance=EventPage(title="Events", slug=f"events-{token_hex(4)}"))
+        self.event_page = self.homepage.add_child(
+            instance=EventPage(
+                title="Events",
+                slug=f"events-{token_hex(4)}",
+                body=[("event_list", {"event_type": []})],
+            )
+        )
         self.admin = get_user_model().objects.create_superuser(
             username=f"admin-{token_hex(4)}", email="admin@example.test", password="x"
         )
@@ -149,3 +155,17 @@ class EventActionTests(TestCase):
             user=self.admin,
         )
         self.assertEqual(touching.start_time, datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+
+    def test_create_rejects_a_parent_page_without_an_event_list(self):
+        page_without_list = self.homepage.add_child(instance=EventPage(title="Ohne Liste", slug="ohne-liste", body=[]))
+
+        with self.assertRaises(ValueError):
+            create_event(
+                page_without_list,
+                event_type=EventTypes.OBSERVE,
+                event_title="",
+                day=date(2030, 5, 10),
+                start_time=time(19, 0),
+                duration_minutes=120,
+                user=self.admin,
+            )

@@ -22,7 +22,13 @@ class EventCalendarTests(TestCase):
         )
         Site.objects.filter(is_default_site=True).update(is_default_site=False)
         Site.objects.create(hostname="calendar-view.test", root_page=self.homepage, is_default_site=True)
-        self.event_page = self.homepage.add_child(instance=EventPage(title="Events", slug=f"events-{token_hex(4)}"))
+        self.event_page = self.homepage.add_child(
+            instance=EventPage(
+                title="Events",
+                slug=f"events-{token_hex(4)}",
+                body=[("event_list", {"event_type": []})],
+            )
+        )
         self.admin = get_user_model().objects.create_superuser(
             username=f"admin-{token_hex(4)}", email="admin@example.test", password="x"
         )
@@ -127,14 +133,34 @@ class EventCalendarTests(TestCase):
         live.refresh_from_db()
         self.assertFalse(live.live)
 
-    def test_parents_lists_only_live_event_pages_on_the_default_site(self):
+    def test_parents_lists_only_live_event_pages_with_an_event_list_on_the_default_site(self):
         self.homepage.add_child(instance=EventPage(title="Entwurf-Seite", slug=f"entwurf-{token_hex(4)}", live=False))
+        self.homepage.add_child(instance=EventPage(title="Ohne Liste", slug=f"ohne-{token_hex(4)}", body=[]))
+        self.homepage.add_child(
+            instance=EventPage(
+                title="Im Layout",
+                slug=f"layout-{token_hex(4)}",
+                body=[
+                    (
+                        "multi_column",
+                        {
+                            "max_columns": "2",
+                            "min_columns": "1",
+                            "width": "full",
+                            "content": [("event_list", {"event_type": []})],
+                        },
+                    )
+                ],
+            )
+        )
 
         response = self.client.get(reverse("event_calendar_parents"))
 
         titles = [page["title"] for page in json.loads(response.content)]
         self.assertIn("Events", titles)
+        self.assertIn("Im Layout", titles)
         self.assertNotIn("Entwurf-Seite", titles)
+        self.assertNotIn("Ohne Liste", titles)
 
     def test_create_action_creates_a_draft_and_returns_its_edit_url(self):
         payload = {
