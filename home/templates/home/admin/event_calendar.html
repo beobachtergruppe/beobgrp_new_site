@@ -1,0 +1,22 @@
+{% extends "wagtailadmin/base.html" %}
+{% load static %}
+
+{% block titletag %}Kalender{% endblock %}
+
+{% block content %}
+    {% include "wagtailadmin/shared/header.html" with title="Kalender" icon="date" %}
+    <div class="nice-padding">
+        {% if not has_default_site %}
+            <p class="help-block help-warning">Es ist kein Standard-Standort eingerichtet. Der Kalender zeigt daher keine Termine.</p>
+        {% endif %}
+        <p class="help-block">
+            Ausgegraut: nicht veröffentlichte Termine. Ein Klick auf einen Termin öffnet ihn, sofern Sie ihn bearbeiten dürfen.
+        </p>
+        <full-calendar data-events-url="{{ events_url }}"></full-calendar>
+    </div>
+{% endblock %}
+
+{% block extra_js %}
+    {{ block.super }}
+    <script type="module" src="{% static 'js/event_calendar.js' %}"></script>
+{% endblock %}
