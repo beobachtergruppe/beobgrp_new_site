@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from functools import cached_property
 from html import unescape
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import TextChoices
@@ -247,6 +247,45 @@ def find_overlapping_events(start, duration_minutes, *, exclude_pk=None, live_on
 def overlap_message(events):
     titles = "; ".join(f"{event.title} ({localtime(event.start_time):%d.%m.%Y %H:%M})" for event in events)
     return f"Der Termin überschneidet sich mit: {titles}."
+
+
+ARCHIVE_PAGE_SLUG = "archiv"
+TRASH_PAGE_SLUG = "mülleimer"
+
+
+def _top_level_page(slug):
+    # Created by migration 0028. A missing page is an error, so events are never moved to an unexpected place.
+    return Page.get_first_root_node().get_children().get(slug=slug)
+
+
+def unpublish_event(event, user):
+    if not event.permissions_for_user(user).can_unpublish():
+        raise PermissionDenied
+    if event.live:
+        event.unpublish(user=user)
+
+
+def _move_event_to_top_level(event, slug, user):
+    permissions = event.permissions_for_user(user)
+    if not permissions.can_move():
+        raise PermissionDenied
+    if event.live:
+        if not permissions.can_unpublish():
+            raise PermissionDenied
+        event.unpublish(user=user)
+    # Reload so the move uses the page's current tree position after unpublishing.
+    event = SingleEvent.objects.get(pk=event.pk)
+    event.move(_top_level_page(slug), pos="last-child", user=user)
+    # Reload again: the move changes url_path, and the in-memory instance still has the old one.
+    return SingleEvent.objects.get(pk=event.pk)
+
+
+def archive_event(event, user):
+    return _move_event_to_top_level(event, ARCHIVE_PAGE_SLUG, user)
+
+
+def move_event_to_trash(event, user):
+    return _move_event_to_top_level(event, TRASH_PAGE_SLUG, user)
 
 
 class SingleEvent(Page):
