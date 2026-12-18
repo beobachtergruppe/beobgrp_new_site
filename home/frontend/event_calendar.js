@@ -39,18 +39,24 @@ if (calendarElement) {
       });
     },
     eventContent: (arg) => {
-      const { eventType, eventTitle, cancelled, bookedOut, hasUnpublishedChanges } = arg.event.extendedProps;
-      const badges = [];
-      if (cancelled) badges.push("abgesagt");
-      if (bookedOut) badges.push("ausgebucht");
-      if (hasUnpublishedChanges) badges.push("ungeprüfte Änderungen");
-      const suffix = badges.length ? ` (${badges.join(", ")})` : "";
-      const label = eventTitle ? `${eventType}: ${eventTitle}` : eventType;
-      return { html: `<span>${escapeHtml(label)}${escapeHtml(suffix)}</span>` };
+      const props = arg.event.extendedProps;
+      // Cancelled takes precedence over booked out, so each event has one colour.
+      const style = props.cancelled
+        ? "color: #cc0000; text-decoration: line-through;"
+        : props.bookedOut
+          ? "color: #0055cc; text-decoration: line-through;"
+          : "";
+      const suffix = props.hasUnpublishedChanges ? " (ungeprüfte Änderungen)" : "";
+      return { html: `<span style="${style}">${escapeHtml(eventLabel(props))}</span>${escapeHtml(suffix)}` };
     },
     eventDidMount: (arg) => {
+      const props = arg.event.extendedProps;
+      const states = [props.cancelled && "Abgesagt", props.bookedOut && "Ausgebucht"].filter(Boolean);
+      if (states.length) {
+        arg.el.title = states.join(", ");
+      }
       // Unpublished drafts are greyed out, as agreed for the publication legend.
-      if (!arg.event.extendedProps.live) {
+      if (!props.live) {
         arg.el.style.filter = "grayscale(1)";
         arg.el.style.opacity = "0.6";
       }

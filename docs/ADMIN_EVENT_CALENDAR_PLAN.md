@@ -113,7 +113,7 @@ Each event label gets a visible status:
 - Published (live, no unpublished changes): solid colour.
 - Live with unpublished changes: solid colour plus a marker.
 - Draft (never published, or unpublished later): greyed out.
-- Cancelled or booked-out: a text badge, matching the public list.
+- Cancelled: red text with a strikethrough. Booked out: blue text with a strikethrough. Hovering shows a tooltip with "Abgesagt" or "Ausgebucht". If an event is both, cancelled takes precedence in the colour and both states appear in the tooltip.
 
 The legend sits above the calendar. The state comes from `Page.live` and `Page.has_unpublished_changes`, not from a separate field.
 

@@ -44,6 +44,30 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
             )
         )
         self.published.save_revision().publish()
+        self.cancelled = self.event_page.add_child(
+            instance=SingleEvent(
+                title="Abgesagt",
+                slug="kalender-abgesagt",
+                event_type=EventTypes.OBSERVE,
+                event_title="Abgesagter Termin",
+                start_time=event_start + timedelta(hours=4),
+                duration_minutes=60,
+                cancelled=True,
+            )
+        )
+        self.cancelled.save_revision().publish()
+        self.booked_out = self.event_page.add_child(
+            instance=SingleEvent(
+                title="Ausgebucht",
+                slug="kalender-ausgebucht",
+                event_type=EventTypes.OBSERVE,
+                event_title="Ausgebuchter Termin",
+                start_time=event_start + timedelta(hours=6),
+                duration_minutes=60,
+                booked_out=True,
+            )
+        )
+        self.booked_out.save_revision().publish()
         admin = self.create_admin_user()
         self.start_browser()
         self.login(admin.username)
@@ -60,6 +84,18 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
         expect(self.page.get_by_text("Beobachtungsabend: Veröffentlicht")).to_be_visible()
         expect(self.page.locator("[style*='grayscale']").filter(has_text="Entwurf")).to_have_count(1)
         expect(self.page.locator("[style*='grayscale']").filter(has_text="Veröffentlicht")).to_have_count(0)
+
+    def test_cancelled_and_booked_out_events_are_crossed_out_with_a_tooltip(self):
+        self.page.goto(self.live_url("/admin/kalender/"))
+
+        expect(self.page.locator("[title='Abgesagt']")).to_have_count(1, timeout=15000)
+        expect(self.page.locator("[title='Ausgebucht']")).to_have_count(1)
+        cancelled_label = self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Abgesagter Termin")
+        expect(cancelled_label).to_have_css("color", "rgb(204, 0, 0)")
+        expect(cancelled_label).to_have_css("text-decoration-line", "line-through")
+        booked_out_label = self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Ausgebuchter Termin")
+        expect(booked_out_label).to_have_css("color", "rgb(0, 85, 204)")
+        expect(booked_out_label).to_have_css("text-decoration-line", "line-through")
 
     def test_archiving_a_draft_from_the_calendar_removes_it(self):
         self.page.goto(self.live_url("/admin/kalender/"))
