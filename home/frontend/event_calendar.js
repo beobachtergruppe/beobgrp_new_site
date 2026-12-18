@@ -1,0 +1,274 @@
+// Source for home/static/js/event_calendar.js. Rebuild with `npm run build:calendar`.
+import "temporal-polyfill/global";
+import "@fullcalendar/web-component/skeleton.styles";
+import "@fullcalendar/web-component/themes/classic/theme.styles";
+import classicPaletteCss from "@fullcalendar/web-component/themes/classic/palette.css";
+import "@fullcalendar/web-component/global";
+import classicTheme from "@fullcalendar/web-component/themes/classic";
+import dayGridPlugin from "@fullcalendar/web-component/daygrid";
+import interactionPlugin from "@fullcalendar/web-component/interaction";
+import deLocale from "@fullcalendar/web-component/locales/de";
+
+const COPY_KEY = "eventCalendar.copiedEventId";
+let selectedEvent = null;
+
+const palette = new CSSStyleSheet();
+palette.replaceSync(classicPaletteCss);
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, palette];
+
+const calendarElement = document.querySelector("full-calendar[data-events-url]");
+
+if (calendarElement) {
+  const eventsUrl = calendarElement.dataset.eventsUrl;
+
+  calendarElement.options = {
+    plugins: [classicTheme, dayGridPlugin, interactionPlugin],
+    locales: [deLocale],
+    locale: "de",
+    timeZone: "Europe/Berlin",
+    firstDay: 1,
+    initialView: "dayGridMonth",
+    headerToolbar: { left: "prev,next today", center: "title", right: "" },
+    events: (info) => {
+      const params = new URLSearchParams({ start: info.startStr, end: info.endStr });
+      return fetch(`${eventsUrl}?${params}`, { credentials: "same-origin" }).then((response) => {
+        if (!response.ok) {
+          throw new Error(`Termine konnten nicht geladen werden (${response.status}).`);
+        }
+        return response.json();
+      });
+    },
+    eventContent: (arg) => {
+      const props = arg.event.extendedProps;
+      // Cancelled takes precedence over booked out, so each event has one colour.
+      const style = props.cancelled
+        ? "color: #cc0000; text-decoration: line-through;"
+        : props.bookedOut
+          ? "color: #0055cc; text-decoration: line-through;"
+          : "";
+      const suffix = props.hasUnpublishedChanges ? " (ungeprüfte Änderungen)" : "";
+      return { html: `<span style="${style}">${escapeHtml(eventLabel(props))}</span>${escapeHtml(suffix)}` };
+    },
+    eventDidMount: (arg) => {
+      const props = arg.event.extendedProps;
+      const states = [props.cancelled && "Abgesagt", props.bookedOut && "Ausgebucht"].filter(Boolean);
+      if (states.length) {
+        arg.el.title = states.join(", ");
+      }
+      // Unpublished drafts are greyed out, as agreed for the publication legend.
+      if (!props.live) {
+        arg.el.style.filter = "grayscale(1)";
+        arg.el.style.opacity = "0.6";
+      }
+    },
+    editable: true,
+    eventDurationEditable: false,
+    eventClick: (arg) => {
+      arg.jsEvent.preventDefault();
+      selectEvent(arg.event);
+    },
+    dateClick: (arg) => {
+      if (sessionStorage.getItem(COPY_KEY)) {
+        pasteCopiedEvent(arg.dateStr);
+      } else {
+        openCreateDialog(arg.dateStr.slice(0, 10));
+      }
+    },
+    eventDrop: (arg) => {
+      moveEvent(arg);
+    },
+  };
+  setupActions();
+  if (sessionStorage.getItem(COPY_KEY)) {
+    element("event-calendar-paste").hidden = false;
+  }
+}
+
+function element(id) {
+  return document.getElementById(id);
+}
+
+function showMessage(text) {
+  element("event-calendar-message").textContent = text;
+}
+
+function csrfToken() {
+  return document.querySelector("[name=csrfmiddlewaretoken]")?.value ?? "";
+}
+
+async function runAction(eventId, action, payload = {}) {
+  const response = await fetch(`${calendarElement.dataset.eventsUrl}${eventId}/${action}/`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Die Aktion ist fehlgeschlagen (${response.status}).`);
+  }
+  return response.json();
+}
+
+function runSelectedAction(action) {
+  runAction(selectedEvent.id, action)
+    .then(() => window.location.reload())
+    .catch((error) => showMessage(error.message));
+}
+
+function selectEvent(event) {
+  const props = event.extendedProps;
+  selectedEvent = { id: event.id, ...props };
+  element("event-calendar-selected").textContent = eventLabel(props);
+  element("event-calendar-actions").hidden = false;
+  const edit = element("event-calendar-edit");
+  edit.hidden = !props.canEdit;
+  edit.href = props.editUrl;
+  for (const button of document.querySelectorAll("[data-event-action]")) {
+    const allowed = {
+      copy: props.canCopy,
+      unpublish: props.canUnpublish,
+      archive: props.canArchive,
+      delete: props.canArchive,
+    }[button.dataset.eventAction];
+    button.hidden = !allowed;
+  }
+  showMessage("");
+}
+
+function setupActions() {
+  for (const button of document.querySelectorAll("[data-event-action]")) {
+    button.addEventListener("click", () => {
+      const action = button.dataset.eventAction;
+      if (action === "copy") {
+        sessionStorage.setItem(COPY_KEY, selectedEvent.id);
+        element("event-calendar-paste").hidden = false;
+        showMessage("");
+      } else if (action === "archive") {
+        if (window.confirm("Die Veranstaltung wird archiviert und aus dem Kalender entfernt. Fortfahren?")) {
+          runSelectedAction("archive");
+        }
+      } else if (action === "delete") {
+        if (window.confirm("Die Veranstaltung wird in den Mülleimer verschoben. Fortfahren?")) {
+          runSelectedAction("delete");
+        }
+      } else {
+        runSelectedAction(action);
+      }
+    });
+  }
+  element("event-calendar-cancel-paste").addEventListener("click", () => {
+    sessionStorage.removeItem(COPY_KEY);
+    element("event-calendar-paste").hidden = true;
+  });
+  element("event-calendar-create-cancel").addEventListener("click", () => {
+    element("event-calendar-create-dialog").close();
+  });
+  element("event-calendar-create-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    createEvent(event.currentTarget);
+  });
+}
+
+function showCreateMessage(text) {
+  element("event-calendar-create-message").textContent = text;
+}
+
+function openCreateDialog(dateStr) {
+  const form = element("event-calendar-create-form");
+  form.reset();
+  const [year, month, day] = dateStr.split("-");
+  element("event-calendar-create-date").textContent = `${day}.${month}.${year}`;
+  element("event-calendar-create-date").dataset.date = dateStr;
+  showCreateMessage("");
+
+  const parentSelect = element("event-calendar-create-parent");
+  parentSelect.replaceChildren();
+  fetch(`${calendarElement.dataset.eventsUrl}uebergeordnet/`, { credentials: "same-origin" })
+    .then((response) => response.json())
+    .then((pages) => {
+      for (const page of pages) {
+        parentSelect.append(new Option(page.title, page.id));
+      }
+      if (pages.length === 0) {
+        showCreateMessage("Sie dürfen unter keiner Veranstaltungsseite Veranstaltungen anlegen.");
+      }
+    })
+    .catch(() => showCreateMessage("Die Seiten konnten nicht geladen werden."));
+  element("event-calendar-create-dialog").showModal();
+}
+
+function durationMinutes(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function createEvent(form) {
+  const minutes = durationMinutes(form.elements.duration.value);
+  if (minutes === null || minutes < 15 || minutes > 1440 || minutes % 15 !== 0) {
+    showCreateMessage("Die Dauer muss zwischen 00:15 und 24:00 liegen und in 15-Minuten-Schritten angegeben werden.");
+    return;
+  }
+  const payload = {
+    date: element("event-calendar-create-date").dataset.date,
+    parent: Number(form.elements.parent.value),
+    event_type: form.elements.event_type.value,
+    event_title: form.elements.event_title.value,
+    time: form.elements.time.value,
+    duration_minutes: minutes,
+  };
+  fetch(`${calendarElement.dataset.eventsUrl}neu/`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+    body: JSON.stringify(payload),
+  })
+    .then(async (response) => {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || `Die Veranstaltung konnte nicht angelegt werden (${response.status}).`);
+      }
+      window.location.href = data.editUrl;
+    })
+    .catch((error) => showCreateMessage(error.message));
+}
+
+function pasteCopiedEvent(dateStr) {
+  const sourceId = sessionStorage.getItem(COPY_KEY);
+  runAction(sourceId, "copy", { date: dateStr })
+    .then(() => {
+      sessionStorage.removeItem(COPY_KEY);
+      window.location.reload();
+    })
+    .catch((error) => showMessage(error.message));
+}
+
+function moveEvent(arg) {
+  const props = arg.event.extendedProps;
+  if (!props.canMove) {
+    arg.revert();
+    showMessage("Diese Veranstaltung darf nicht verschoben werden.");
+    return;
+  }
+  // Live events are republished at once, so the editor confirms before the public date changes.
+  if (props.live && !window.confirm("Die Veranstaltung ist veröffentlicht. Am neuen Termin sofort veröffentlichen?")) {
+    arg.revert();
+    return;
+  }
+  runAction(arg.event.id, "move", { start: arg.event.startStr, confirmed: props.live })
+    .then(() => window.location.reload())
+    .catch((error) => {
+      arg.revert();
+      showMessage(error.message);
+    });
+}
+
+function eventLabel(props) {
+  return props.eventTitle ? `${props.eventType}: ${props.eventTitle}` : props.eventType;
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character];
+  });
+}
