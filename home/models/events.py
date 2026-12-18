@@ -6,10 +6,11 @@ from datetime import date, datetime, timedelta
 from functools import cached_property
 from html import unescape
 
-from django.core.validators import MaxLengthValidator
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import TextChoices
-from django.db.models.fields import BooleanField, CharField, DateTimeField
+from django.db.models.fields import BooleanField, CharField, DateTimeField, PositiveIntegerField
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 from django.utils.html import strip_tags
@@ -20,7 +21,7 @@ from wagtail.admin.panels.field_panel import FieldPanel
 from wagtail.blocks.field_block import MultipleChoiceBlock
 from wagtail.blocks.struct_block import StructBlock
 from wagtail.fields import RichTextField, StreamField
-from wagtail.models import Page
+from wagtail.models import Page, Site
 from wagtail.rich_text import RichTextMaxLengthValidator
 
 from beobgrp_site.utils.email import create_email_link
@@ -168,6 +169,19 @@ class SingleEventForm(WagtailAdminPageForm):
                     "Zusammenfassung ist erforderlich für diesen Veranstaltungstyp.",
                 )
 
+        if "action-publish" in self.data and cleaned_data.get("start_time") and cleaned_data.get("duration_minutes"):
+            conflicts = find_overlapping_events(
+                cleaned_data["start_time"],
+                cleaned_data["duration_minutes"],
+                exclude_pk=self.instance.pk,
+                live_only=True,
+            )
+            if conflicts:
+                self.add_error(
+                    "start_time",
+                    f"Die Veranstaltung kann nicht veröffentlicht werden. {overlap_message(conflicts)}",
+                )
+
         return cleaned_data
 
 
@@ -195,6 +209,46 @@ def _get_default_event_title(event_type):
     return ""
 
 
+DURATION_STEP_MINUTES = 15
+DURATION_MIN_MINUTES = 15
+DURATION_MAX_MINUTES = 24 * 60
+
+
+def validate_duration_step(value):
+    if value % DURATION_STEP_MINUTES:
+        raise ValidationError(f"Die Dauer muss in Schritten von {DURATION_STEP_MINUTES} Minuten angegeben werden.")
+
+
+def events_on_default_site():
+    """Events under the root page of the default Wagtail site, the only events the calendar manages."""
+    site = Site.objects.filter(is_default_site=True).select_related("root_page").first()
+    if site is None:
+        return SingleEvent.objects.none()
+    return SingleEvent.objects.descendant_of(site.root_page)
+
+
+def find_overlapping_events(start, duration_minutes, *, exclude_pk=None, live_only=False):
+    """Return default-site events whose interval overlaps [start, start + duration).
+
+    Intervals are half-open, so one event may end exactly when the next one starts.
+    """
+    end = start + timedelta(minutes=duration_minutes)
+    candidates = events_on_default_site().filter(
+        start_time__gt=start - timedelta(minutes=DURATION_MAX_MINUTES),
+        start_time__lt=end,
+    )
+    if live_only:
+        candidates = candidates.live()
+    if exclude_pk is not None:
+        candidates = candidates.exclude(pk=exclude_pk)
+    return [event for event in candidates if event.start_time + timedelta(minutes=event.duration_minutes) > start]
+
+
+def overlap_message(events):
+    titles = "; ".join(f"{event.title} ({localtime(event.start_time):%d.%m.%Y %H:%M})" for event in events)
+    return f"Der Termin überschneidet sich mit: {titles}."
+
+
 class SingleEvent(Page):
     start_time: DateTimeField = DateTimeField()
     event_type: CharField = CharField(choices=EventTypes.choices)
@@ -217,10 +271,25 @@ class SingleEvent(Page):
     cancelled: BooleanField = BooleanField(default=False)
     booked_out: BooleanField = BooleanField(default=False)
     needs_reservation: BooleanField = BooleanField(default=True)
+    duration_minutes: PositiveIntegerField = PositiveIntegerField(
+        default=120,
+        validators=[
+            MinValueValidator(
+                DURATION_MIN_MINUTES, f"Die Dauer muss mindestens {DURATION_MIN_MINUTES} Minuten betragen."
+            ),
+            MaxValueValidator(DURATION_MAX_MINUTES, "Die Dauer darf höchstens 24 Stunden betragen."),
+            validate_duration_step,
+        ],
+    )
 
     content_panels = [
         FieldPanel("event_type", heading="Art der Veranstaltung"),
         FieldPanel("start_time", heading="Zeit"),
+        FieldPanel(
+            "duration_minutes",
+            heading="Dauer (Minuten)",
+            help_text="In 15-Minuten-Schritten, mindestens 15 und höchstens 1440",
+        ),
         FieldPanel(
             "event_title",
             heading="Titel (optional für Beobachtungsabend)",
@@ -249,6 +318,11 @@ class SingleEvent(Page):
         # invalid, so don't generate a page title from incomplete form data.
         if not isinstance(self.start_time, datetime):
             return
+
+        if isinstance(self.duration_minutes, int):
+            conflicts = find_overlapping_events(self.start_time, self.duration_minutes, exclude_pk=self.pk)
+            if conflicts:
+                raise ValidationError({"start_time": overlap_message(conflicts)})
 
         event_title = self.event_title
         if self.event_type == EventTypes.OBSERVE and not event_title:
@@ -311,7 +385,8 @@ class SingleEvent(Page):
         # Build body based on whether event has a real title or just the default
         # Use detailed format only for events with custom titles (not auto-assigned defaults)
         has_custom_title = self.event_title and self.event_title != _get_default_event_title(self.event_type)
-        formatted_start_time = date_format(self.start_time, r"l, \d\e\n d.m.y")
+        local_start = localtime(self.start_time)
+        formatted_start_time = date_format(local_start, r"l, \d\e\n d.m.y")
 
         if has_custom_title:
             # Detailed format for events with titles (Vortrag, Ausflug, etc.)
@@ -347,7 +422,7 @@ class SingleEvent(Page):
                 
                   {self.event_title}
                 {referent_line}{location_line}
-                am {formatted_start_time} um {self.start_time:%H:%M} Uhr
+                am {formatted_start_time} um {local_start:%H:%M} Uhr
                 
                 Name, Vorname: ...
                 Anzahl Personen: ...
@@ -360,7 +435,7 @@ class SingleEvent(Page):
             location_str = f"im {self.location}" if self.location else ""
             reservation_request = (
                 f"bitte um Anmeldung zum {self.event_type} {location_str} am "
-                f"{formatted_start_time} um {self.start_time:%H:%M} Uhr."
+                f"{formatted_start_time} um {local_start:%H:%M} Uhr."
             )
             body = textwrap.dedent(f"""
                 Liebe Beobachtergruppe,
@@ -375,7 +450,7 @@ class SingleEvent(Page):
             """).strip()
 
         # Build subject with event type
-        subject_prefix = f"{self.event_type} am {self.start_time:%d.%m.%y}"
+        subject_prefix = f"{self.event_type} am {local_start:%d.%m.%y}"
         subject = (
             f"Anmeldung für {subject_prefix} ({self.event_title})"
             if has_custom_title
