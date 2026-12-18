@@ -27,11 +27,33 @@ Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see
 - `SingleEvent.save()` and `clean()` regenerate `title` and `slug` from `start_time` and `event_title`. Changing a date therefore changes the title and slug as well. Titles use local time in the `%Y-%m-%d %H:%M` format (`_get_page_title`).
 - `SingleEvent` is only allowed under `EventPage` (`EventPage.subpage_types` in `home/models/events.py`). That makes `EventPage` the only valid parent type for the picker and for paste targets.
 - `home/wagtail_hooks/` contains only an empty `__init__.py`, so there are no existing admin hooks to extend.
-- `settings.TIME_ZONE` is `"UTC"` (`beobgrp_site/settings/base.py`), while the site content is German and events are local. Day assignment for click-to-create and drag-to-move must use the local timezone, not UTC.
+- `settings.TIME_ZONE` is `"UTC"` and `USE_TZ` is `True` (`beobgrp_site/settings/base.py`). See "Time zone" below.
 - Ordering by latest update already appears in `CommonContextMixin` (`home/models/common.py`), which uses `latest_revision_created_at` and falls back to `first_published_at`. The parent picker should use the same rule.
 - Installed versions: Wagtail 8.1, Django 6.1.3 (`requirements.txt`).
 - The top-level `Archiv` and `Mülleimer` pages exist only in the CMS database. Nothing in this repository creates or references them. Existing data migrations such as `home/migrations/0025_singleevent_length_limits.py` show the pattern to follow.
 - Wagtail allows several `Site`s, each with a root page. The calendar uses only the default site (`is_default_site=True`). Wagtail's `Site` validation allows only one default site. A page belongs to that site if it is a descendant of the site's root page.
+
+## Time zone
+
+Decision: option A. `TIME_ZONE` becomes `"Europe/Berlin"`, and existing event times are migrated so that their wall-clock values become Berlin time.
+
+What is wrong today:
+
+- **Storage is correct.** With `USE_TZ = True`, Django stores every datetime as a UTC instant in PostgreSQL. DBCode shows `timestamptz` in the client's time zone, so a stored 20:00 UTC appears as 22:00+02.
+- **The container's `TZ` has no effect.** Django sets the process `TZ` to `TIME_ZONE` at startup (`django/conf/__init__.py`).
+- **The editor's wall-clock time is read as UTC.** Because `TIME_ZONE` is `UTC`, the event form, `_get_page_title`, and the public cards show the UTC wall-clock. An editor who types 20:00 gets the instant 20:00 UTC, which is 22:00 in Berlin, yet the website shows 20:00.
+
+Migration of `SingleEvent.start_time`, shipped with the setting change:
+
+- Each stored value keeps its UTC wall-clock time, which is the time the editor typed. That wall-clock is reinterpreted as Europe/Berlin and stored as the matching instant. Example: 2025-04-15 20:00 UTC (DBCode: 22:00+02) becomes 2025-04-15 20:00+02 (18:00 UTC). The website and calendar keep showing 20:00.
+- Only `SingleEvent.start_time` changes. Titles and slugs already contain the typed wall-clock time, so they stay the same. Other datetimes are real instants, such as `first_published_at` and revision timestamps, and must not change.
+- Page revisions store `start_time` in `PageRevision.content_json`. The migration converts those values too, by parsing the ISO value rather than replacing strings. Otherwise restoring an older revision would bring back the wrong time.
+- A wall-clock time that does not exist in Berlin (spring gap) or occurs twice (autumn overlap) uses the earlier offset (`zoneinfo` `fold=0`). The migration lists these rows in its output so they can be checked.
+- The migration is reversible: reversing it converts Berlin wall-clock values back to UTC wall-clock values. It uses explicit `zoneinfo`, so it does not depend on the setting.
+- The spike must check the other datetimes that the site displays, such as blog and sidebar dates, because they shift to Berlin wall-clock after the setting change.
+
+Acceptance check: the example row reads 2025-04-15 20:00:00+02 in DBCode, and the public card and the calendar both show 20:00.
+
 
 ## Scheduling rules
 
@@ -148,7 +170,7 @@ A moderator can publish all unpublished `SingleEvent` pages in one action, inste
 
 1. **Slug and title on copy and move:** title and slug are regenerated from the new `start_time` on every copy and move, never inherited from the source. The overlap rule prevents two events from sharing a start time, and titles use minute precision in local time, so titles and slugs stay unique. Verify in the spike whether Wagtail's `copy()` adjusts slugs itself, and make sure the regenerated values are stored in the revision before `publish()`.
 2. **Live pages:** a move or copy that changes `start_time` on a live page must go through a revision, not a bare `save()`. Verify the `save_revision()` and `publish()` behaviour in Wagtail 8.1.
-3. **Timezone:** `TIME_ZONE` is `UTC`. Convert `start_time` to `Europe/Berlin` for both day assignment and display. Check how `_get_page_title` formats times so titles and calendar labels agree.
+3. **Timezone:** see "Time zone" above. The migration ships with the setting change, so the calendar never sees a mix of UTC and local values.
 4. **Permissions:** the parent picker must only offer pages where the user can add children. Event listings must hide events the user cannot view or edit.
 5. **Calendar library version:** FullCalendar v7 requires `temporal-polyfill`. Check that this works with the project's static pipeline (`django-compressor`, `whitenoise`) and its CSP settings.
 6. **Admin styling:** keep the calendar's CSS scoped (for example under one root class) so it does not change the Wagtail admin.
@@ -160,8 +182,9 @@ A moderator can publish all unpublished `SingleEvent` pages in one action, inste
 
 ## Delivery phases
 
+0. **Time zone:** set `TIME_ZONE` to `Europe/Berlin` and add the data migration described in "Time zone", with tests. Deploy this before the calendar work, so the calendar never sees a mix of UTC and local values.
 1. **Spike:** add the menu item and a read-only month view using FullCalendar v7. Confirm asset loading, timezone, and the create-form prefill mechanism. Document results in this file.
-2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, add a data migration for the `Archiv` and `Mülleimer` pages, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
+2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, add a data migration for the `Archiv` and `Mülleimer` pages, add the time-zone change and its data migration if option A is chosen, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
 3. **Create:** click-to-create dialog, parent picker, and draft creation with redirect to edit. Test the parent list ordering, that only live `EventPage`s are offered, and that overlapping creates are rejected.
 4. **Move and copy/paste:** drag-to-move and clipboard copy/paste, with server-side revalidation and overlap rejection. Cover title and slug regeneration, the live-page cases, concurrent saves where practical, and publish blocking for overlapping events.
 5. **Status, unpublish, archive and delete, Publish All, and polish:** publication-state legend, the unpublish, archive, and delete actions, the Publish All preview and confirmation, German UI labels, and responsive layout.
@@ -175,6 +198,7 @@ Calendar behaviour is tested in two layers, matching the split in [home/tests/RE
 
 - **Overlap rule:** touching events are allowed; overlapping events are rejected for create, move, copy, paste, and edit; an event does not conflict with itself; overlaps across different parents are rejected; duration bounds (15 to 1440 minutes, 15-minute steps) are enforced.
 - **Publishing rule:** publishing is blocked by overlap with a live event, including a cancelled one. It is allowed when the event only touches a live event, or overlaps only a draft.
+- **Time zone migration:** the example row becomes 2025-04-15 20:00+02, revisions are converted the same way, a spring-gap or autumn-overlap time is reported, and reversing the migration restores the UTC wall-clock values.
 - **Copy and move:** title and slug are regenerated from the new start time. A rejected action leaves the source and target unchanged.
 - **Unpublish, archive, and delete:** unpublish keeps the event on the calendar. Archive and delete unpublish a live event and move it under the correct top-level page. Events outside the default site, such as archived and deleted events, are excluded from overlap checks, the calendar, and Publish All. Add tests that an archived event with an overlapping time does not block a new event, and that events under a non-default site are not shown. The migration creates each top-level page when it is missing and does nothing when it exists.
 - **Endpoints (Django test client):** range filtering; day assignment in `Europe/Berlin` for an event at 23:30 local and on a clock-change day; parent list contains only live `EventPage`s, ordered by latest update; `can_edit`, `can_copy`, and `can_move` follow page permissions; conflict responses name the conflicting event only when the user can view it.
