@@ -4,7 +4,7 @@ Tracks GitHub issue [#91](https://github.com/beobachtergruppe/beobgrp_new_site/i
 
 ## Goal
 
-Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see, create, copy, move, and unpublish `SingleEvent` pages. Events are never deleted; unpublishing is the way to take them out of circulation. Each event has a duration, and events may not overlap in time.
+Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see, create, copy, move, unpublish, archive, and delete `SingleEvent` pages. Events are never permanently deleted; archiving and deleting move them out of the calendar. The calendar only shows events from the default Wagtail site. Each event has a duration, and events may not overlap in time.
 
 ## Requirements (from the issue and review)
 
@@ -13,7 +13,7 @@ Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see
 | 1 | Click a date to create a new `SingleEvent` | Click handler opens a create form prefilled with the clicked date (see "Creating events") |
 | 2 | Choose the parent page for the new event from a list | Parent picker lists live `EventPage`s, ordered by `latest_revision_created_at` descending |
 | 3 | Copy, move, and paste events | Drag to move; copy/paste via a clipboard; overlapping results are rejected (see "Copy, move, paste") |
-| 4 | Events are not deleted; unpublishing is easy | No delete action; unpublish links to Wagtail's existing unpublish view |
+| 4 | Unpublish, archive, and delete events | Unpublish keeps the event on the calendar as a draft. Archive and delete move it under the top-level `Archiv` or `Mülleimer` page (see "Unpublish, archive, and delete") |
 | 5 | Calendar clearly shows which events are published | Visual state per event (published, draft, unpublished changes) |
 | 6 | Event type and title are shown | Calendar event label built from `event_type` and `event_title`/`title` |
 | 7 | Reachable from the Wagtail admin sidebar | `register_admin_menu_item` hook in `home/wagtail_hooks/` |
@@ -30,13 +30,15 @@ Give editors a calendar in the Wagtail admin, reachable from the sidebar, to see
 - `settings.TIME_ZONE` is `"UTC"` (`beobgrp_site/settings/base.py`), while the site content is German and events are local. Day assignment for click-to-create and drag-to-move must use the local timezone, not UTC.
 - Ordering by latest update already appears in `CommonContextMixin` (`home/models/common.py`), which uses `latest_revision_created_at` and falls back to `first_published_at`. The parent picker should use the same rule.
 - Installed versions: Wagtail 8.1, Django 6.1.3 (`requirements.txt`).
+- The top-level `Archiv` and `Mülleimer` pages exist only in the CMS database. Nothing in this repository creates or references them. Existing data migrations such as `home/migrations/0025_singleevent_length_limits.py` show the pattern to follow.
+- Wagtail allows several `Site`s, each with a root page. The calendar uses only the default site (`is_default_site=True`). Wagtail's `Site` validation allows only one default site. A page belongs to that site if it is a descendant of the site's root page.
 
 ## Scheduling rules
 
 - **Duration:** `SingleEvent` gets a required `duration_minutes` integer field. It is stored in 15-minute steps, between 15 and 1440 minutes. The migration backfills existing events with the proposed default of 120 minutes (see Open questions).
 - **Interval:** an event occupies `[start_time, start_time + duration)`. The end is exclusive, so one event may end exactly when the next one starts.
 - **Overlap rule:** an event is rejected if its interval overlaps the interval of any other `SingleEvent`. The check ignores the event being changed, so an event can be moved within its own slot. Identical start times always overlap, so duplicate start times are impossible.
-- **Scope:** the check covers all `SingleEvent` pages, across all `EventPage` parents (proposed; see Open questions).
+- **Scope:** the check covers all `SingleEvent` pages under the default site (see "Default site scope"), across all `EventPage` parents (proposed; see Open questions). Archived and deleted events are outside the site's tree, so they are excluded.
 - **Where it runs:** the calendar create, move, copy, and paste endpoints all use the same validation. `SingleEvent.clean()` runs it too, so the Wagtail edit form enforces it. The publishing rule is enforced on every publish path. A rejected action changes nothing, so validation happens before any write.
 - **Publishing:** an event cannot be published if its interval overlaps the interval of any other live `SingleEvent`. Cancelled and booked-out events count, because they stay public. The check uses the revision being published, not the stored row. Published events therefore never overlap each other. Overlaps between unpublished events are not blocked until one of them is published.
 - **Concurrency:** the check and the write run in one transaction that first takes a PostgreSQL advisory lock (`pg_advisory_xact_lock`) on a fixed key. Two simultaneous saves therefore cannot both pass the check.
@@ -71,7 +73,16 @@ FullCalendar's "Scheduler" and resource-timeline features are premium. Do not us
   - `parents/`: live `EventPage`s the user can add children to, ordered by `latest_revision_created_at` descending.
   - `paste/`, `move/`: server-side actions described below. Rejected requests return HTTP 409 with a German message. The message names the conflicting event only if the user can view it.
   - `publish-all/preview/` (GET) and `publish-all/` (POST): the Publish All preview and confirmation, described below.
+  - `unpublish/`, `archive/`, and `delete/` (POST): the actions in "Unpublish, archive, and delete". They replace the `unpublish_url` field in `events/`.
 - **Front end:** FullCalendar v7 (`dayGridMonth`, `timeGridWeek`, `timeGridDay`, `interaction`) with `timeZone` set to `Europe/Berlin`. Assets are vendored or installed via npm, following the existing `package.json` pattern (Bulma and Sass are already managed there). Do not load from a CDN.
+
+### Default site scope
+
+The calendar, the overlap checks, and Publish All use one scope: `SingleEvent` pages under the root page of the default `Site`. The calendar looks up the default site on each request. Events under other sites, and pages outside every site such as `Archiv` and `Mülleimer`, never appear in the calendar, never block a time slot, and are never published by Publish All.
+
+- Drafts stay in scope. Unpublished events are shown greyed, as agreed for the publication legend. "Live" in this scope only means "under the default site", not "published".
+- If no default site exists, the calendar shows a message and offers no actions.
+- The endpoints apply this scope in the database query, so pages outside it are never sent to the browser.
 
 ### Showing publication state
 
@@ -79,10 +90,32 @@ Each event label gets a visible status:
 
 - Published (live, no unpublished changes): solid colour.
 - Live with unpublished changes: solid colour plus a marker.
-- Draft (never published): outlined or grey.
+- Draft (never published, or unpublished later): greyed out.
 - Cancelled or booked-out: a text badge, matching the public list.
 
 The legend sits above the calendar. The state comes from `Page.live` and `Page.has_unpublished_changes`, not from a separate field.
+
+### Unpublish, archive, and delete
+
+The calendar and the event's edit view offer three actions:
+
+- **Unpublish** ("Veröffentlichung aufheben"): Wagtail's unpublish. The event stays in its `EventPage` and stays on the calendar as a draft. Its time slot still counts for overlap checks.
+- **Archive** ("Archivieren"): unpublishes the event if it is live, then moves it under the top-level `Archiv` page.
+- **Delete** ("Löschen"): unpublishes the event if it is live, then moves it under the top-level `Mülleimer` page. Nothing is removed from the database. The button's label says "Löschen", so its help text must say that the event is moved to the Mülleimer.
+
+Rules for archive and delete:
+
+- Archived and deleted events leave the calendar, the overlap checks, and Publish All, because they are no longer under the default site's root page.
+- Wagtail's permanent delete is not offered for `SingleEvent` pages anywhere in the admin. How to hide it is a spike item.
+- Archive and delete need unpublish and move rights on the event. Wagtail's move rules also check the target page.
+- Archive and delete ask for confirmation in the dialog.
+- An event in `Archiv` or `Mülleimer` can be restored with Wagtail's normal move action. It returns as a draft.
+
+### Top-level pages
+
+- A data migration in the `home` app creates the `Archiv` and `Mülleimer` pages under the Wagtail root if they are missing. It looks each page up by slug first (see Open questions), so an existing page is never duplicated.
+- Neither page gets a `Site` entry or a menu link, so the website cannot reach them.
+- Verify in the spike that the migration also runs on the empty database used by the test suite, and that running it a second time changes nothing.
 
 ### Creating events
 
@@ -103,7 +136,7 @@ Wagtail's create view does not prefill fields from query parameters. Prefilling 
 A moderator can publish all unpublished `SingleEvent` pages in one action, instead of publishing each event from its edit view.
 
 - **Who:** the button appears only in the calendar. A user can confirm the run only if they can publish every unpublished event (`page.permissions_for_user(user).can_publish()`). If they cannot publish one of them, the run does nothing and lists that event for checking.
-- **Which events:** every `SingleEvent` page that is not live, whether it was never published or was unpublished after an earlier publish. The scope is not limited to the visible month. Other page types, and live events with unpublished changes, are not included; they are published from their edit view.
+- **Which events:** every `SingleEvent` page that is not live, whether it was never published or was unpublished after an earlier publish. The scope is not limited to the visible month, but it is limited to events under the default site (see "Default site scope"). Other page types, and live events with unpublished changes, are not included; they are published from their edit view.
 - **Preview first:** the button opens a dialog that checks the whole set before anything is published. If there are no problems, it lists the events to publish. If there are problems, it lists a link to the edit view of each event that needs checking, and offers no confirm action.
 - **All or nothing:** the run publishes only when the preview shows no problems. A problem is any of: an overlap with a live event, an overlap between two of the unpublished events being published (both would become live together), a missing publish permission on one event, or a revision change since the preview. Any problem means nothing is published.
 - **Confirm publishes what was previewed:** the confirm request sends each page id with the latest revision id from the preview. If any revision changed since the preview, the run publishes nothing and the preview is refreshed.
@@ -123,14 +156,15 @@ A moderator can publish all unpublished `SingleEvent` pages in one action, inste
 8. **Unpublished edits:** Wagtail stores unpublished changes in revisions, while the `SingleEvent` row holds the last published or created values. The row-based overlap check therefore cannot see unsaved revision values. An overlap between two unpublished changes can go undetected until one of them is published, and the publishing rule then blocks it. Verify in the spike which Wagtail hook or method covers every publish path: the edit view, workflow approval, and scheduled publishing (`go_live_at`), if used.
 9. **Public URLs:** changing the date of a live event changes its slug and therefore its public URL. This is accepted. Event pages have no public content of their own, and nothing links to them: the public UI shows events only as cards in event list blocks, which link to the parent `EventPage` anchor. No redirects are planned.
 10. **Bulk publish and workflows:** if a Wagtail moderation workflow applies to these pages, Publish All must submit for approval rather than bypass it. Check the workflow settings in the spike.
+11. **Top-level pages in production:** if the migration's slugs do not match the existing `Archiv` and `Mülleimer` pages, it creates duplicates. Confirm the slugs before writing the migration.
 
 ## Delivery phases
 
 1. **Spike:** add the menu item and a read-only month view using FullCalendar v7. Confirm asset loading, timezone, and the create-form prefill mechanism. Document results in this file.
-2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
+2. **Data model and read API:** add `duration_minutes` with a migration that backfills existing events, add a data migration for the `Archiv` and `Mülleimer` pages, and enforce the overlap rule in `SingleEvent.clean()` and the publishing rule. Implement the events endpoint with permission filtering and publication state. Add focused Django tests for filtering, ordering, timezone, permission, and overlap cases.
 3. **Create:** click-to-create dialog, parent picker, and draft creation with redirect to edit. Test the parent list ordering, that only live `EventPage`s are offered, and that overlapping creates are rejected.
 4. **Move and copy/paste:** drag-to-move and clipboard copy/paste, with server-side revalidation and overlap rejection. Cover title and slug regeneration, the live-page cases, concurrent saves where practical, and publish blocking for overlapping events.
-5. **Status, unpublish, Publish All, and polish:** publication-state legend, unpublish links, the Publish All preview and confirmation, German UI labels, and responsive layout.
+5. **Status, unpublish, archive and delete, Publish All, and polish:** publication-state legend, the unpublish, archive, and delete actions, the Publish All preview and confirmation, German UI labels, and responsive layout.
 6. **Browser tests and docs:** add Playwright coverage for the calendar to phase 3 of [ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md](./ADMIN_CMS_PLAYWRIGHT_TEST_PLAN.md). Update the admin documentation.
 
 ## Testing
@@ -142,6 +176,7 @@ Calendar behaviour is tested in two layers, matching the split in [home/tests/RE
 - **Overlap rule:** touching events are allowed; overlapping events are rejected for create, move, copy, paste, and edit; an event does not conflict with itself; overlaps across different parents are rejected; duration bounds (15 to 1440 minutes, 15-minute steps) are enforced.
 - **Publishing rule:** publishing is blocked by overlap with a live event, including a cancelled one. It is allowed when the event only touches a live event, or overlaps only a draft.
 - **Copy and move:** title and slug are regenerated from the new start time. A rejected action leaves the source and target unchanged.
+- **Unpublish, archive, and delete:** unpublish keeps the event on the calendar. Archive and delete unpublish a live event and move it under the correct top-level page. Events outside the default site, such as archived and deleted events, are excluded from overlap checks, the calendar, and Publish All. Add tests that an archived event with an overlapping time does not block a new event, and that events under a non-default site are not shown. The migration creates each top-level page when it is missing and does nothing when it exists.
 - **Endpoints (Django test client):** range filtering; day assignment in `Europe/Berlin` for an event at 23:30 local and on a clock-change day; parent list contains only live `EventPage`s, ordered by latest update; `can_edit`, `can_copy`, and `can_move` follow page permissions; conflict responses name the conflicting event only when the user can view it.
 - **Publish All:** publishes only non-live `SingleEvent`s, and only when no problem exists. When any event overlaps a live event or another event being published, or the user lacks publish permission on one, it publishes nothing and lists the events to check. A revision change after the preview also publishes nothing. A second run after success finds nothing to publish.
 - **Concurrency:** a `TransactionTestCase` with two threads creates overlapping events on PostgreSQL. Exactly one succeeds. This is the one threaded test, and it is only added if it runs reliably.
@@ -164,7 +199,7 @@ Use `WebsiteBrowserTestCase` and its login helpers, as `test_admin_events.py` do
 | 10 | Drag onto overlap | The event returns to its original day and a message is shown. |
 | 11 | Publish blocked | Publishing an event that overlaps a live event from the edit view shows an error naming the live event. The event stays a draft. |
 | 12 | Publish allowed | Publishing an event that only touches a live event succeeds. The event card appears on the public event list with the correct start time. |
-| 13 | Unpublish, no delete | Unpublish is available and changes the legend to draft. No delete control appears on the calendar. |
+| 13 | Unpublish, archive, delete | Unpublish keeps the event on the calendar as a draft. Archive and delete remove it from the calendar. Wagtail's permanent delete is not offered. |
 | 14 | Clock change day | An event at 01:30 local on the day the clocks change shows on that day, with the correct time on its public card. |
 | 15 | Responsive smoke | On a mobile viewport the calendar and dialog are usable, with no horizontal page overflow. |
 | 16 | Publish All with a conflict | The dialog lists a link to the edit view of each event that needs checking, offers no confirm action, and publishes nothing. |
@@ -198,6 +233,8 @@ These decisions affect implementation and should be confirmed before phase 3:
 6. **Visibility:** should every user with page edit rights see all events, or only events under pages they can edit?
 7. **Overlap scope:** proposed: an event conflicts with any other `SingleEvent`, across all parents. Or should each `EventPage` have its own schedule?
 8. **Public end time:** should the public event list show the end time as well as the start time?
+9. **Top-level page slugs:** what are the exact slugs of the existing `Archiv` and `Mülleimer` pages? The migration must match them, or it will create duplicates.
+10. **Who can archive and delete:** proposed: the same users who can unpublish the event. Or should only moderators be allowed?
 
 ## Completion criteria
 
@@ -205,8 +242,8 @@ These decisions affect implementation and should be confirmed before phase 3:
 - Clicking a day creates a draft `SingleEvent` under a chosen live `EventPage`, and the editor lands on the edit view.
 - Copy, paste, and drag-to-move work, and the server rejects actions the user is not allowed to perform.
 - Every event has a duration. Overlapping create, move, copy, paste, and edit are rejected with a clear message. Touching events (one ends as the next starts) are allowed.
-- An event that overlaps a live event cannot be published. Published events never overlap each other.
+- The calendar shows only events under the default Wagtail site's root page. Unpublished events appear greyed out, and pages under other sites or outside any site never appear.
 - Copies and moved events get a title and slug regenerated from their new start time.
 - A moderator can preview Publish All. If every unpublished `SingleEvent` can be published, it publishes them all in one step. If any cannot, it publishes nothing and lists links to the events to check.
-- Each event shows its type, title, and publication state; unpublishing is available and deletion is not.
+- Each event shows its type, title, and publication state. Unpublish, archive, and delete are available. Archived and deleted events leave the calendar, and Wagtail's permanent delete is not offered.
 - Tests cover the endpoint behaviour, permissions, and timezone conversion; browser tests cover the main workflows.
