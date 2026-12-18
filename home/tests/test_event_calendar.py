@@ -36,6 +36,7 @@ class EventCalendarTests(TestCase):
                 event_type=EventTypes.OBSERVE,
                 start_time=start,
                 duration_minutes=duration,
+                live=False,
             )
         )
 
@@ -86,3 +87,42 @@ class EventCalendarTests(TestCase):
         self.client.force_login(user)
         response = self.client.get(reverse("event_calendar"))
         self.assertEqual(response.status_code, 302)
+
+    def post_action(self, event, action, payload):
+        return self.client.post(
+            reverse("event_calendar_action", args=[event.pk, action]),
+            data=json.dumps(payload),
+            content_type="application/json",
+        )
+
+    def test_move_action_moves_a_draft_and_reports_overlaps_with_409(self):
+        draft = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        self.make_event(datetime(2030, 5, 12, 19, 0, tzinfo=BERLIN))
+
+        response = self.post_action(draft, "move", {"start": "2030-05-11T20:00:00+02:00"})
+        self.assertEqual(response.status_code, 200)
+        events = self.fetch_events("2030-05-11T00:00:00+02:00", "2030-05-12T00:00:00+02:00")
+        self.assertEqual([event["id"] for event in events], [draft.pk])
+
+        response = self.post_action(draft, "move", {"start": "2030-05-12T20:00:00+02:00"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("überschneidet", json.loads(response.content)["error"])
+
+    def test_actions_reject_bad_input_and_only_accept_post(self):
+        draft = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+
+        self.assertEqual(self.post_action(draft, "copy", {"date": "kein-datum"}).status_code, 400)
+        self.assertEqual(self.post_action(draft, "move", {"start": "kaputt"}).status_code, 400)
+        self.assertEqual(self.client.get(reverse("event_calendar_action", args=[draft.pk, "move"])).status_code, 405)
+        self.assertEqual(
+            self.client.post(reverse("event_calendar_action", args=[draft.pk, "publish"])).status_code, 404
+        )
+
+    def test_unpublish_action_takes_a_live_event_offline(self):
+        live = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        live.save_revision().publish()
+
+        self.assertEqual(self.post_action(live, "unpublish", {}).status_code, 200)
+
+        live.refresh_from_db()
+        self.assertFalse(live.live)

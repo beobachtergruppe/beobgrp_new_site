@@ -373,7 +373,7 @@ class SingleEvent(Page):
         self.slug = slugify(self.title)
 
     # Keep save() as an additional safety net (e.g. programmatic saves).
-    def save(self, *args, **kwargs):
+    def update_title_and_slug(self):
         try:
             # For OBSERVE events, use default title if event_title is empty
             event_title = self.event_title
@@ -385,6 +385,9 @@ class SingleEvent(Page):
         except ValueError as e:
             logger.error(f"Cannot save SingleEvent: {e}")
             raise
+
+    def save(self, *args, **kwargs):
+        self.update_title_and_slug()
         super().save(*args, **kwargs)
 
     @cached_property

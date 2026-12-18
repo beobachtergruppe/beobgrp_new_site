@@ -1,16 +1,22 @@
 from datetime import timedelta
+from importlib import import_module
 
+from django.apps import apps
 from django.utils import timezone
 from playwright.sync_api import expect
 
 from home.models import EventPage, EventTypes, SingleEvent
 from home.tests.browser.base import WebsiteBrowserTestCase
 
+migration = import_module("home.migrations.0028_top_level_archive_and_trash")
+
 
 class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
     def setUp(self):
         super().setUp()
         homepage = self.create_homepage()
+        # Browser tests flush the database after each test, which removes the migration-created pages.
+        migration.create_top_level_pages(apps, None)
         self.event_page = homepage.add_child(
             instance=EventPage(title="Kalender Termine", slug="kalender-termine", body=[])
         )
@@ -54,3 +60,16 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
         expect(self.page.get_by_text("Beobachtungsabend: Veröffentlicht")).to_be_visible()
         expect(self.page.locator("[style*='grayscale']").filter(has_text="Entwurf")).to_have_count(1)
         expect(self.page.locator("[style*='grayscale']").filter(has_text="Veröffentlicht")).to_have_count(0)
+
+    def test_archiving_a_draft_from_the_calendar_removes_it(self):
+        self.page.goto(self.live_url("/admin/kalender/"))
+        expect(self.page.get_by_text("Beobachtungsabend: Entwurf")).to_be_visible(timeout=15000)
+
+        self.page.get_by_text("Beobachtungsabend: Entwurf").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Archivieren").click()
+
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Entwurf")).to_have_count(
+            0, timeout=15000
+        )
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Veröffentlicht")).to_be_visible()

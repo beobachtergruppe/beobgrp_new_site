@@ -8,14 +8,14 @@ TOP_LEVEL_PAGES = (
 
 def create_top_level_pages(apps, schema_editor):
     # Treebeard's tree methods are not available on historical models, so the real Page class is used.
-    from wagtail.models import Locale, Page
+    from wagtail.models import Page
 
     root = Page.get_first_root_node()
-    locale = Locale.get_default()
     for title, slug in TOP_LEVEL_PAGES:
         if root.get_children().filter(slug=slug).exists():
             continue
-        root.add_child(instance=Page(title=title, slug=slug, locale=locale))
+        # Take the root's locale: Locale.get_default() depends on the language setting, not on the tree.
+        root.add_child(instance=Page(title=title, slug=slug, locale=root.locale))
 
 
 class Migration(migrations.Migration):

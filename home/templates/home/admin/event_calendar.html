@@ -12,6 +12,22 @@
         <p class="help-block">
             Ausgegraut: nicht veröffentlichte Termine. Ein Klick auf einen Termin öffnet ihn, sofern Sie ihn bearbeiten dürfen.
         </p>
+        <div id="event-calendar-actions" class="box" hidden>
+            <p><strong id="event-calendar-selected"></strong></p>
+            <div class="buttons">
+                <a class="button" id="event-calendar-edit" hidden>Bearbeiten</a>
+                <button type="button" class="button" data-event-action="copy" hidden>Kopieren</button>
+                <button type="button" class="button" data-event-action="unpublish" hidden>Veröffentlichung aufheben</button>
+                <button type="button" class="button" data-event-action="archive" hidden>Archivieren</button>
+                <button type="button" class="button button--secondary" data-event-action="delete" hidden>Löschen</button>
+            </div>
+        </div>
+        <div id="event-calendar-paste" class="box" hidden>
+            <p>Klicken Sie auf einen Tag, um die kopierte Veranstaltung dort einzufügen.</p>
+            <button type="button" class="button" id="event-calendar-cancel-paste">Einfügen abbrechen</button>
+        </div>
+        <p id="event-calendar-message" role="status"></p>
+        {% csrf_token %}
         <full-calendar data-events-url="{{ events_url }}"></full-calendar>
     </div>
 {% endblock %}

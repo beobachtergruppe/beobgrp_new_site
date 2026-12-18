@@ -6,7 +6,11 @@ import classicPaletteCss from "@fullcalendar/web-component/themes/classic/palett
 import "@fullcalendar/web-component/global";
 import classicTheme from "@fullcalendar/web-component/themes/classic";
 import dayGridPlugin from "@fullcalendar/web-component/daygrid";
+import interactionPlugin from "@fullcalendar/web-component/interaction";
 import deLocale from "@fullcalendar/web-component/locales/de";
+
+const COPY_KEY = "eventCalendar.copiedEventId";
+let selectedEvent = null;
 
 const palette = new CSSStyleSheet();
 palette.replaceSync(classicPaletteCss);
@@ -18,7 +22,7 @@ if (calendarElement) {
   const eventsUrl = calendarElement.dataset.eventsUrl;
 
   calendarElement.options = {
-    plugins: [classicTheme, dayGridPlugin],
+    plugins: [classicTheme, dayGridPlugin, interactionPlugin],
     locales: [deLocale],
     locale: "de",
     timeZone: "Europe/Berlin",
@@ -51,13 +55,138 @@ if (calendarElement) {
         arg.el.style.opacity = "0.6";
       }
     },
+    editable: true,
+    eventDurationEditable: false,
     eventClick: (arg) => {
       arg.jsEvent.preventDefault();
-      if (arg.event.extendedProps.canEdit) {
-        window.location.href = arg.event.extendedProps.editUrl;
+      selectEvent(arg.event);
+    },
+    dateClick: (arg) => {
+      if (sessionStorage.getItem(COPY_KEY)) {
+        pasteCopiedEvent(arg.dateStr);
       }
     },
+    eventDrop: (arg) => {
+      moveEvent(arg);
+    },
   };
+  setupActions();
+  if (sessionStorage.getItem(COPY_KEY)) {
+    element("event-calendar-paste").hidden = false;
+  }
+}
+
+function element(id) {
+  return document.getElementById(id);
+}
+
+function showMessage(text) {
+  element("event-calendar-message").textContent = text;
+}
+
+function csrfToken() {
+  return document.querySelector("[name=csrfmiddlewaretoken]")?.value ?? "";
+}
+
+async function runAction(eventId, action, payload = {}) {
+  const response = await fetch(`${calendarElement.dataset.eventsUrl}${eventId}/${action}/`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || `Die Aktion ist fehlgeschlagen (${response.status}).`);
+  }
+  return response.json();
+}
+
+function runSelectedAction(action) {
+  runAction(selectedEvent.id, action)
+    .then(() => window.location.reload())
+    .catch((error) => showMessage(error.message));
+}
+
+function selectEvent(event) {
+  const props = event.extendedProps;
+  selectedEvent = { id: event.id, ...props };
+  element("event-calendar-selected").textContent = eventLabel(props);
+  element("event-calendar-actions").hidden = false;
+  const edit = element("event-calendar-edit");
+  edit.hidden = !props.canEdit;
+  edit.href = props.editUrl;
+  for (const button of document.querySelectorAll("[data-event-action]")) {
+    const allowed = {
+      copy: props.canCopy,
+      unpublish: props.canUnpublish,
+      archive: props.canArchive,
+      delete: props.canArchive,
+    }[button.dataset.eventAction];
+    button.hidden = !allowed;
+  }
+  showMessage("");
+}
+
+function setupActions() {
+  for (const button of document.querySelectorAll("[data-event-action]")) {
+    button.addEventListener("click", () => {
+      const action = button.dataset.eventAction;
+      if (action === "copy") {
+        sessionStorage.setItem(COPY_KEY, selectedEvent.id);
+        element("event-calendar-paste").hidden = false;
+        showMessage("");
+      } else if (action === "archive") {
+        if (window.confirm("Die Veranstaltung wird archiviert und aus dem Kalender entfernt. Fortfahren?")) {
+          runSelectedAction("archive");
+        }
+      } else if (action === "delete") {
+        if (window.confirm("Die Veranstaltung wird in den Mülleimer verschoben. Fortfahren?")) {
+          runSelectedAction("delete");
+        }
+      } else {
+        runSelectedAction(action);
+      }
+    });
+  }
+  element("event-calendar-cancel-paste").addEventListener("click", () => {
+    sessionStorage.removeItem(COPY_KEY);
+    element("event-calendar-paste").hidden = true;
+  });
+}
+
+function pasteCopiedEvent(dateStr) {
+  const sourceId = sessionStorage.getItem(COPY_KEY);
+  runAction(sourceId, "copy", { date: dateStr })
+    .then(() => {
+      sessionStorage.removeItem(COPY_KEY);
+      window.location.reload();
+    })
+    .catch((error) => showMessage(error.message));
+}
+
+function moveEvent(arg) {
+  const props = arg.event.extendedProps;
+  if (!props.canMove) {
+    arg.revert();
+    showMessage("Diese Veranstaltung darf nicht verschoben werden.");
+    return;
+  }
+  // Live events are republished at once, so the editor confirms before the public date changes.
+  if (props.live && !window.confirm("Die Veranstaltung ist veröffentlicht. Am neuen Termin sofort veröffentlichen?")) {
+    arg.revert();
+    return;
+  }
+  runAction(arg.event.id, "move", { start: arg.event.startStr, confirmed: props.live })
+    .then(() => window.location.reload())
+    .catch((error) => {
+      arg.revert();
+      showMessage(error.message);
+    });
+}
+
+function eventLabel(props) {
+  return props.eventTitle ? `${props.eventType}: ${props.eventTitle}` : props.eventType;
 }
 
 function escapeHtml(value) {
