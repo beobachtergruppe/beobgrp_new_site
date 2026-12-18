@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime, time
 from secrets import token_hex
 from zoneinfo import ZoneInfo
 
@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.utils.dateparse import parse_datetime
 from wagtail.models import Page, Revision, Site
 
-from home.event_actions import EventActionError, copy_event, move_event
+from home.event_actions import EventActionError, copy_event, create_event, move_event
 from home.models import EventPage, EventTypes, SingleEvent
 from home.models.home_page import HomePage
 
@@ -108,3 +108,44 @@ class EventActionTests(TestCase):
             move_event(event, datetime(2030, 5, 11, 20, 0, tzinfo=BERLIN), user)
         with self.assertRaises(PermissionDenied):
             copy_event(event, datetime(2030, 5, 11, tzinfo=BERLIN).date(), user)
+
+    def test_create_makes_a_draft_at_the_given_local_time(self):
+        event = create_event(
+            self.event_page,
+            event_type=EventTypes.OBSERVE,
+            event_title="",
+            day=date(2030, 5, 10),
+            start_time=time(19, 0),
+            duration_minutes=120,
+            user=self.admin,
+        )
+
+        self.assertFalse(event.live)
+        self.assertEqual(event.start_time, datetime(2030, 5, 10, 19, 0, tzinfo=BERLIN))
+        self.assertIn("2030-05-10 19:00", event.title)
+        self.assertEqual(self.latest_revision_start(event), event.start_time)
+
+    def test_create_rejects_missing_titles_bad_durations_and_overlaps(self):
+        base = {
+            "day": date(2030, 5, 10),
+            "start_time": time(19, 0),
+            "user": self.admin,
+        }
+        with self.assertRaises(ValueError):
+            create_event(self.event_page, event_type=EventTypes.TALK, event_title=" ", duration_minutes=120, **base)
+        with self.assertRaises(ValueError):
+            create_event(self.event_page, event_type=EventTypes.OBSERVE, event_title="", duration_minutes=100, **base)
+
+        self.make_event(datetime(2030, 5, 10, 18, 0, tzinfo=BERLIN))
+        with self.assertRaises(EventActionError):
+            create_event(self.event_page, event_type=EventTypes.OBSERVE, event_title="", duration_minutes=120, **base)
+        touching = create_event(
+            self.event_page,
+            event_type=EventTypes.OBSERVE,
+            event_title="",
+            day=date(2030, 5, 10),
+            start_time=time(20, 0),
+            duration_minutes=60,
+            user=self.admin,
+        )
+        self.assertEqual(touching.start_time, datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))

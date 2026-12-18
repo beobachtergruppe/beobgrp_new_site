@@ -57,7 +57,7 @@ Acceptance check: the example row reads 2025-04-15 20:00:00+02 in DBCode, and th
 
 ## Scheduling rules
 
-- **Duration:** `SingleEvent` gets a required `duration_minutes` integer field. It is stored in 15-minute steps, between 15 and 1440 minutes. The migration backfills existing events with the proposed default of 120 minutes (see Open questions).
+- **Duration:** `SingleEvent` gets a required `duration_minutes` integer field. It is stored in 15-minute steps, between 15 and 1440 minutes. The admin forms show and enter it as `HH:MM`; the database keeps minutes. The migration backfills existing events with the proposed default of 120 minutes (see Open questions).
 - **Interval:** an event occupies `[start_time, start_time + duration)`. The end is exclusive, so one event may end exactly when the next one starts.
 - **Overlap rule:** an event is rejected if its interval overlaps the interval of any other `SingleEvent`. The check ignores the event being changed, so an event can be moved within its own slot. Identical start times always overlap, so duplicate start times are impossible.
 - **Scope:** the check covers all `SingleEvent` pages under the default site (see "Default site scope"), across all `EventPage` parents (proposed; see Open questions). Archived and deleted events are outside the site's tree, so they are excluded.
@@ -249,7 +249,7 @@ Each browser scenario lands with the phase that adds its feature: 4 to 6 with cr
 
 These decisions affect implementation and should be confirmed before phase 3:
 
-1. **Defaults** for click-to-create: start time (for example 19:00) and duration (proposed 120 minutes, also used as the migration backfill). Or should the dialog require both?
+1. **Defaults** for click-to-create: implemented as start time 20:00 and duration 120 minutes, both editable in the dialog. The migration backfill uses 120 minutes too.
 2. **Moving live events:** should a moved live event stay live at its new date immediately, or be saved as a draft that needs publishing?
 3. **Copies:** draft (proposed default) or immediately live?
 4. **Cross-parent moves:** should dragging be allowed between different `EventPage`s, or only between dates within one parent?

@@ -70,6 +70,8 @@ if (calendarElement) {
     dateClick: (arg) => {
       if (sessionStorage.getItem(COPY_KEY)) {
         pasteCopiedEvent(arg.dateStr);
+      } else {
+        openCreateDialog(arg.dateStr.slice(0, 10));
       }
     },
     eventDrop: (arg) => {
@@ -159,6 +161,76 @@ function setupActions() {
     sessionStorage.removeItem(COPY_KEY);
     element("event-calendar-paste").hidden = true;
   });
+  element("event-calendar-create-cancel").addEventListener("click", () => {
+    element("event-calendar-create-dialog").close();
+  });
+  element("event-calendar-create-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    createEvent(event.currentTarget);
+  });
+}
+
+function showCreateMessage(text) {
+  element("event-calendar-create-message").textContent = text;
+}
+
+function openCreateDialog(dateStr) {
+  const form = element("event-calendar-create-form");
+  form.reset();
+  const [year, month, day] = dateStr.split("-");
+  element("event-calendar-create-date").textContent = `${day}.${month}.${year}`;
+  element("event-calendar-create-date").dataset.date = dateStr;
+  showCreateMessage("");
+
+  const parentSelect = element("event-calendar-create-parent");
+  parentSelect.replaceChildren();
+  fetch(`${calendarElement.dataset.eventsUrl}uebergeordnet/`, { credentials: "same-origin" })
+    .then((response) => response.json())
+    .then((pages) => {
+      for (const page of pages) {
+        parentSelect.append(new Option(page.title, page.id));
+      }
+      if (pages.length === 0) {
+        showCreateMessage("Sie dürfen unter keiner Veranstaltungsseite Veranstaltungen anlegen.");
+      }
+    })
+    .catch(() => showCreateMessage("Die Seiten konnten nicht geladen werden."));
+  element("event-calendar-create-dialog").showModal();
+}
+
+function durationMinutes(value) {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function createEvent(form) {
+  const minutes = durationMinutes(form.elements.duration.value);
+  if (minutes === null || minutes < 15 || minutes > 1440 || minutes % 15 !== 0) {
+    showCreateMessage("Die Dauer muss zwischen 00:15 und 24:00 liegen und in 15-Minuten-Schritten angegeben werden.");
+    return;
+  }
+  const payload = {
+    date: element("event-calendar-create-date").dataset.date,
+    parent: Number(form.elements.parent.value),
+    event_type: form.elements.event_type.value,
+    event_title: form.elements.event_title.value,
+    time: form.elements.time.value,
+    duration_minutes: minutes,
+  };
+  fetch(`${calendarElement.dataset.eventsUrl}neu/`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken() },
+    body: JSON.stringify(payload),
+  })
+    .then(async (response) => {
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || `Die Veranstaltung konnte nicht angelegt werden (${response.status}).`);
+      }
+      window.location.href = data.editUrl;
+    })
+    .catch((error) => showCreateMessage(error.message));
 }
 
 function pasteCopiedEvent(dateStr) {

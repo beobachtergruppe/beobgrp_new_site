@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 from importlib import import_module
 
@@ -95,7 +96,28 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
         expect(cancelled_label).to_have_css("text-decoration-line", "line-through")
         booked_out_label = self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Ausgebuchter Termin")
         expect(booked_out_label).to_have_css("color", "rgb(0, 85, 204)")
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Ausgebuchter Termin")).to_have_count(
+            1
+        )
         expect(booked_out_label).to_have_css("text-decoration-line", "line-through")
+
+    def test_clicking_an_empty_day_creates_a_draft_and_opens_its_edit_view(self):
+        day = 27 if timezone.localdate().day == 28 else 28
+        target = timezone.localdate().replace(day=day).isoformat()
+        self.page.goto(self.live_url("/admin/kalender/"))
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Entwurf")).to_be_visible(
+            timeout=15000
+        )
+
+        self.page.locator(f"full-calendar [data-date='{target}']").first.click()
+        expect(self.page.get_by_role("dialog")).to_be_visible()
+        expect(self.page.get_by_label("Übergeordnete Seite")).to_contain_text("Kalender Termine")
+        expect(self.page.get_by_label("Startzeit")).to_have_value("20:00")
+        expect(self.page.get_by_label("Dauer (HH:MM")).to_have_value("02:00")
+        self.page.get_by_label("Titel (für den Beobachtungsabend optional)").fill("Testtermin")
+        self.page.get_by_role("button", name="Anlegen").click()
+
+        expect(self.page).to_have_url(re.compile(r"/admin/pages/\d+/edit/"), timeout=15000)
 
     def test_archiving_a_draft_from_the_calendar_removes_it(self):
         self.page.goto(self.live_url("/admin/kalender/"))

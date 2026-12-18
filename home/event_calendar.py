@@ -1,7 +1,8 @@
 import json
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import F
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.template.response import TemplateResponse
 from django.urls import reverse
@@ -11,9 +12,11 @@ from django.views.decorators.http import require_POST
 from wagtail.admin.auth import require_admin_access
 from wagtail.models import Site
 
-from home.event_actions import EventActionError, copy_event, move_event
+from home.event_actions import EventActionError, copy_event, create_event, move_event
+from home.models import EventPage
 from home.models.events import (
     DURATION_MAX_MINUTES,
+    EventTypes,
     archive_event,
     events_on_default_site,
     move_event_to_trash,
@@ -29,6 +32,7 @@ def event_calendar(request):
         {
             "events_url": reverse("event_calendar_events"),
             "has_default_site": Site.objects.filter(is_default_site=True).exists(),
+            "event_type_choices": EventTypes.choices,
         },
     )
 
@@ -97,14 +101,19 @@ def _json_error(message, status):
     return JsonResponse({"error": message}, status=status)
 
 
-def _perform_action(event, action, request):
-    """Run an action. Invalid input raises ValueError, rule violations raise EventActionError."""
+def _json_payload(request):
     try:
         payload = json.loads(request.body or b"{}")
     except json.JSONDecodeError as error:
         raise ValueError("Ungültige Anfrage.") from error
     if not isinstance(payload, dict):
         raise ValueError("Ungültige Anfrage.")
+    return payload
+
+
+def _perform_action(event, action, request):
+    """Run an action. Invalid input raises ValueError, rule violations raise EventActionError."""
+    payload = _json_payload(request)
 
     if action == "move":
         start = _parse_range_bound(payload.get("start"))
@@ -140,3 +149,60 @@ def event_calendar_action(request, pk, action):
     except EventActionError as error:
         return _json_error(str(error), 409)
     return JsonResponse({"ok": True})
+
+
+def _default_site_event_pages():
+    """Live event pages under the default site: the only places the calendar creates events."""
+    site = Site.objects.filter(is_default_site=True).select_related("root_page").first()
+    if site is None:
+        return EventPage.objects.none()
+    return EventPage.objects.descendant_of(site.root_page).live()
+
+
+@require_admin_access
+def event_calendar_parents(request):
+    """Event pages the user may add events to, most recently updated first."""
+    pages = _default_site_event_pages().order_by(
+        F("latest_revision_created_at").desc(nulls_last=True), "-first_published_at"
+    )
+    allowed = [page for page in pages if page.permissions_for_user(request.user).can_add_subpage()]
+    return JsonResponse([{"id": page.pk, "title": page.title} for page in allowed], safe=False)
+
+
+def _create_fields(payload):
+    try:
+        day = date.fromisoformat(str(payload.get("date", "")))
+        start_time = time.fromisoformat(str(payload.get("time", "")))
+        duration_minutes = int(payload.get("duration_minutes"))
+    except (TypeError, ValueError) as error:
+        raise ValueError("Datum, Uhrzeit oder Dauer sind ungültig.") from error
+    return day, start_time, duration_minutes
+
+
+@require_admin_access
+@require_POST
+def event_calendar_create(request):
+    """Create a draft event from the calendar. Rule violations return JSON errors, as for the other actions."""
+    try:
+        payload = _json_payload(request)
+        parent_id = payload.get("parent")
+        parent = _default_site_event_pages().filter(pk=parent_id).first() if isinstance(parent_id, int) else None
+        if parent is None:
+            raise ValueError("Bitte wählen Sie eine übergeordnete Seite aus.")
+        day, start_time, duration_minutes = _create_fields(payload)
+        event = create_event(
+            parent,
+            event_type=str(payload.get("event_type", "")),
+            event_title=str(payload.get("event_title", "")),
+            day=day,
+            start_time=start_time,
+            duration_minutes=duration_minutes,
+            user=request.user,
+        )
+    except ValueError as error:
+        return _json_error(str(error), 400)
+    except PermissionDenied:
+        return _json_error("Dafür fehlt die Berechtigung.", 403)
+    except EventActionError as error:
+        return _json_error(str(error), 409)
+    return JsonResponse({"id": event.pk, "editUrl": reverse("wagtailadmin_pages:edit", args=[event.pk])})

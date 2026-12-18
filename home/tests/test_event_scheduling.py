@@ -7,7 +7,7 @@ from django.test import TestCase
 from wagtail.models import Page, Site
 
 from home.models import EventPage, EventTypes, SingleEvent
-from home.models.events import find_overlapping_events
+from home.models.events import DurationHoursMinutesField, find_overlapping_events
 from home.models.home_page import HomePage
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -94,3 +94,12 @@ class EventSchedulingTests(TestCase):
         cancelled.save_revision().publish()
         conflicts = find_overlapping_events(datetime(2030, 5, 10, 13, 0, tzinfo=BERLIN), 120, live_only=True)
         self.assertEqual(conflicts, [cancelled])
+
+    def test_duration_field_converts_between_hours_and_minutes(self):
+        field = DurationHoursMinutesField(required=True)
+
+        self.assertEqual(field.prepare_value(120), "02:00")
+        self.assertEqual(field.clean("01:30"), 90)
+        for invalid in ("1:30", "01:60", "25:00", "abc"):
+            with self.subTest(value=invalid), self.assertRaises(ValidationError):
+                field.clean(invalid)

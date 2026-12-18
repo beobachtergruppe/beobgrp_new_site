@@ -1,11 +1,13 @@
 import hashlib
 import logging
+import re
 import textwrap
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 from functools import cached_property
 from html import unescape
 
+from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import MaxLengthValidator, MaxValueValidator, MinValueValidator
 from django.db import models
@@ -53,9 +55,36 @@ EVENT_TITLE_MAX_LENGTH = 80
 ABSTRACT_MAX_LENGTH = 600
 
 
+class DurationHoursMinutesField(forms.Field):
+    """Shows a duration in minutes as HH:MM and converts HH:MM input back to minutes."""
+
+    widget = forms.TextInput(
+        attrs={
+            "inputmode": "numeric",
+            "pattern": r"(24:00|([01][0-9]|2[0-3]):[0-5][0-9])",
+            "placeholder": "HH:MM",
+        }
+    )
+
+    def prepare_value(self, value):
+        if isinstance(value, int):
+            return f"{value // 60:02d}:{value % 60:02d}"
+        return value
+
+    def to_python(self, value):
+        if value in self.empty_values:
+            return None
+        match = re.fullmatch(r"(\d{2}):(\d{2})", str(value).strip())
+        if not match or int(match[2]) > 59 or int(match[1]) > 24:
+            raise ValidationError("Die Dauer muss im Format HH:MM angegeben werden.")
+        return int(match[1]) * 60 + int(match[2])
+
+
 class SingleEventForm(WagtailAdminPageForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if "duration_minutes" in self.fields:
+            self.fields["duration_minutes"] = DurationHoursMinutesField(label="Dauer (HH:MM)", required=True)
         if "event_title" in self.fields:
             self.fields["event_title"].error_messages["max_length"] = (
                 f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein."
@@ -326,8 +355,8 @@ class SingleEvent(Page):
         FieldPanel("start_time", heading="Zeit"),
         FieldPanel(
             "duration_minutes",
-            heading="Dauer (Minuten)",
-            help_text="In 15-Minuten-Schritten, mindestens 15 und höchstens 1440",
+            heading="Dauer (HH:MM)",
+            help_text="In 15-Minuten-Schritten, zwischen 00:15 und 24:00",
         ),
         FieldPanel(
             "event_title",

@@ -126,3 +126,57 @@ class EventCalendarTests(TestCase):
 
         live.refresh_from_db()
         self.assertFalse(live.live)
+
+    def test_parents_lists_only_live_event_pages_on_the_default_site(self):
+        self.homepage.add_child(instance=EventPage(title="Entwurf-Seite", slug=f"entwurf-{token_hex(4)}", live=False))
+
+        response = self.client.get(reverse("event_calendar_parents"))
+
+        titles = [page["title"] for page in json.loads(response.content)]
+        self.assertIn("Events", titles)
+        self.assertNotIn("Entwurf-Seite", titles)
+
+    def test_create_action_creates_a_draft_and_returns_its_edit_url(self):
+        payload = {
+            "parent": self.event_page.pk,
+            "event_type": EventTypes.OBSERVE,
+            "event_title": "",
+            "date": "2030-05-10",
+            "time": "19:00",
+            "duration_minutes": 120,
+        }
+        response = self.client.post(
+            reverse("event_calendar_create"), data=json.dumps(payload), content_type="application/json"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = json.loads(response.content)
+        event = SingleEvent.objects.get(pk=data["id"])
+        self.assertFalse(event.live)
+        self.assertEqual(data["editUrl"], reverse("wagtailadmin_pages:edit", args=[event.pk]))
+
+    def test_create_action_reports_bad_input(self):
+        payload = {
+            "parent": self.event_page.pk,
+            "event_type": EventTypes.OBSERVE,
+            "event_title": "",
+            "date": "2030-05-10",
+            "time": "19:00",
+            "duration_minutes": 120,
+        }
+        for changes in ({"parent": 999999}, {"time": "25:00"}, {"duration_minutes": "viel"}):
+            with self.subTest(changes=changes):
+                response = self.client.post(
+                    reverse("event_calendar_create"),
+                    data=json.dumps({**payload, **changes}),
+                    content_type="application/json",
+                )
+                self.assertEqual(response.status_code, 400)
+
+    def test_event_edit_form_shows_and_accepts_the_duration_as_hours_and_minutes(self):
+        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN), duration=120)
+
+        response = self.client.get(reverse("wagtailadmin_pages:edit", args=[event.pk]))
+
+        self.assertContains(response, 'name="duration_minutes"')
+        self.assertContains(response, 'value="02:00"')

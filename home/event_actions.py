@@ -1,9 +1,18 @@
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils.timezone import localtime
 
-from home.models.events import SingleEvent, find_overlapping_events, overlap_message
+from home.models.events import (
+    EVENT_TITLE_MAX_LENGTH,
+    EventTypes,
+    SingleEvent,
+    find_overlapping_events,
+    overlap_message,
+)
+
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
 class EventActionError(Exception):
@@ -75,3 +84,37 @@ def copy_event(event, day, user):
     )
     copied.save_revision(user=user)
     return SingleEvent.objects.get(pk=copied.pk)
+
+
+def create_event(parent, *, event_type, event_title, day, start_time, duration_minutes, user):
+    """Create a draft event under an EventPage, starting at the given Berlin wall-clock time.
+
+    Raises ValueError for invalid input, PermissionDenied without rights, and EventActionError on overlap.
+    """
+    if not parent.permissions_for_user(user).can_add_subpage():
+        raise PermissionDenied
+    if event_type not in EventTypes.values:
+        raise ValueError("Ungültige Art der Veranstaltung.")
+    event_title = event_title.strip()
+    if event_type != EventTypes.OBSERVE and not event_title:
+        raise ValueError("Titel ist erforderlich für diesen Veranstaltungstyp.")
+    if len(event_title) > EVENT_TITLE_MAX_LENGTH:
+        raise ValueError(f"Titel darf maximal {EVENT_TITLE_MAX_LENGTH} Zeichen lang sein.")
+    try:
+        SingleEvent._meta.get_field("duration_minutes").run_validators(duration_minutes)
+    except ValidationError as error:
+        raise ValueError(" ".join(error.messages)) from error
+
+    start = datetime.combine(day, start_time, tzinfo=BERLIN)
+    _ensure_no_overlap(start, duration_minutes)
+
+    event = SingleEvent(
+        event_type=event_type,
+        event_title=event_title,
+        start_time=start,
+        duration_minutes=duration_minutes,
+        live=False,
+    )
+    parent.add_child(instance=event)
+    event.save_revision(user=user)
+    return SingleEvent.objects.get(pk=event.pk)
