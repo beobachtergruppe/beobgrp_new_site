@@ -223,7 +223,6 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
 
         zoom_in = self.page.get_by_role("button", name="Foto vergrößern")
 
-        zoom_in = self.page.get_by_role("button", name="Foto vergrößern")
         zoom_out = self.page.get_by_role("button", name="Foto verkleinern")
         reset = self.page.get_by_role("button", name="Zurücksetzen")
         level = self.page.locator("[data-photo-zoom-level]")
