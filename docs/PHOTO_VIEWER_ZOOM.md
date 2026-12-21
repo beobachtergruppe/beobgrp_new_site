@@ -1,218 +1,207 @@
-# Fotoansicht: viewport-gerechte Darstellung, Zoom und Scrollen
+# Photo Viewer: Viewport Fit, Zoom, and Scrolling
 
-## Ziel
+## Goal
 
-Die Detailansicht einer `PhotoPage` soll ein Wagtail-Foto innerhalb des
-verfügbaren Ansichtsbereichs darstellen. Nutzerinnen und Nutzer können das
-Foto stufenweise vergrößern. Wird es dadurch größer als der sichtbare Bereich,
-kann der Fotobereich horizontal und vertikal gescrollt werden.
+The `PhotoPage` detail view displays a Wagtail photo within the available
+viewport. Visitors can zoom in through a set of steps. If the enlarged photo
+exceeds the visible area, the photo viewport can be scrolled horizontally and
+vertically.
 
-Die Umsetzung verwendet die vorhandenen Wagtail- und Bulma-Bausteine. Es wurden
-keine zusätzlichen Pakete, Datenbankfelder oder Migrationen benötigt.
+The implementation uses the existing Wagtail and Bulma components. It does not
+require additional packages, database fields, or migrations.
 
-## Betroffene Dateien
+## Files involved
 
-| Datei | Aufgabe |
+| File | Purpose |
 | --- | --- |
-| `home/templates/home/photo_page.html` | Zoom-Schaltflächen, barrierefrei benannter Bildbereich und Wagtail-Bildausgabe |
-| `beobgrp_site/static/css/beobgrp_site.scss` | Größenbegrenzung, Scrollbereich und Darstellung im Zoomzustand |
-| `beobgrp_site/static/js/beobgrp_site.js` | Zoomstufen, Schaltflächenzustand, Größenmessung und Navbar-Verhalten |
-| `home/tests/browser/test_public_content.py` | Browserregressionstest für Bildladen, Zoomgrenzen, Überlauf und Zurücksetzen |
+| `home/templates/home/photo_page.html` | Zoom controls, an accessible image region, and Wagtail image rendering |
+| `beobgrp_site/static/css/beobgrp_site.scss` | Image size constraints, scrollable viewport, and zoom-state styling |
+| `beobgrp_site/static/js/beobgrp_site.js` | Zoom levels, control states, image measurements, and navbar behavior |
+| `home/tests/browser/test_public_content.py` | Browser regression test for image loading, zoom limits, overflow, and reset |
 
-Die Änderungen beziehen sich auf die Foto-Detailseite. Die Darstellung anderer
-Seitentypen wird von der Zoomsteuerung nicht initialisiert.
+The changes apply to the photo detail page. The zoom controls are not initialized
+on other page types.
 
-## Template und Bedienelemente
+## Template and controls
 
-In `photo_page.html` wird die Zoomsteuerung nur ausgegeben, wenn
-`page.photo` vorhanden ist. Andernfalls zeigt das Template „Kein Foto
-verfügbar“ an. Das Bild wird weiterhin mit Wagtails `{% image %}`-Tag und der
-Variante `original` ausgegeben.
+In `photo_page.html`, the zoom controls are rendered only if `page.photo` is
+present. Otherwise, the template displays “No photo available”. The image
+continues to use Wagtail's `{% image %}` tag with the `original` rendition.
 
-| Markup | Bedeutung |
+| Markup | Purpose |
 | --- | --- |
-| `class="photo-page__zoom-controls buttons are-small"` | Gruppiert die Steuerung; `buttons are-small` sind Bulma-Klassen. |
-| `role="group" aria-label="Foto-Zoom"` | Kennzeichnet die Schaltflächen als zusammengehörige Gruppe und gibt ihr einen zugänglichen Namen. |
-| `data-photo-zoom="out"` / `data-photo-zoom="in"` | Kennzeichnet Verkleinern und Vergrößern für das JavaScript. |
-| `data-photo-zoom="reset"` | Setzt auf die Fit-Ansicht zurück. |
-| `data-photo-zoom-level` und `aria-live="polite"` | Zeigt die aktuelle Zoomstufe an und meldet Änderungen unterstützenden Technologien. |
-| `disabled` | Schaltflächen bleiben zunächst deaktiviert, bis ein gültiges Bild messbar ist. JavaScript aktualisiert danach ihre Zustände. |
-| `class="photo-page__viewport"` | Begrenzt den Bildbereich und ist der Scrollcontainer. |
-| `tabindex="0"` | Macht den Scrollbereich per Tastatur fokussierbar. |
-| `role="region" aria-label="Foto; bei Vergrößerung scrollbar"` | Beschreibt den Bereich für assistive Technologien. |
-| `class="photo-page__image"` | Erlaubt CSS und JavaScript, genau dieses Foto anzupassen. |
+| `class="photo-page__zoom-controls buttons are-small"` | Groups the controls; `buttons are-small` are Bulma classes. |
+| `role="group" aria-label="Foto-Zoom"` | Identifies the buttons as a group and gives it an accessible name. |
+| `data-photo-zoom="out"` / `data-photo-zoom="in"` | Identifies the zoom-out and zoom-in controls to JavaScript. |
+| `data-photo-zoom="reset"` | Resets the view to the fit state. |
+| `data-photo-zoom-level` and `aria-live="polite"` | Displays the current zoom level and announces changes to assistive technology. |
+| `disabled` | The controls start disabled until a valid image can be measured. JavaScript updates their states afterward. |
+| `class="photo-page__viewport"` | Bounds the image area and acts as its scroll container. |
+| `tabindex="0"` | Makes the scroll area keyboard-focusable. |
+| `role="region" aria-label="Foto; bei Vergrößerung scrollbar"` | Describes the region to assistive technology. |
+| `class="photo-page__image"` | Lets CSS and JavaScript target this image. |
 
-## Darstellung und Scrollen
+## Display and scrolling
 
-Die Regeln in `beobgrp_site.scss` ergänzen die allgemeinen Medienregeln:
+The rules in `beobgrp_site.scss` extend the site's general media styles:
 
-| Regel | Wirkung |
+| Rule | Effect |
 | --- | --- |
-| `.photo-page__viewport { width: 100%; }` | Der Bereich nutzt die verfügbare Breite seines Elternelements. |
-| `max-height: 75vh` | Begrenzt die Höhe auf 75 % der Browser-Viewport-Höhe, damit die Fotoansicht auf hohen wie niedrigen Bildschirmen handhabbar bleibt. |
-| `overflow: auto` | Zeigt Scrollleisten nur bei Bedarf; das vergrößerte Foto bleibt erreichbar, wenn es über den Bereich hinausragt. |
-| `overscroll-behavior: contain` | Verhindert, dass Scrollen am Rand des Foto-Containers unnötig an einen äußeren Scrollbereich weitergereicht wird. |
-| `max-width: 100%; max-height: 75vh; object-fit: contain` | Hält das Foto in der Fit-Ansicht innerhalb der verfügbaren Breite und Höhe, ohne es zu beschneiden. |
-| `.photo-page__image.is-zoomed` mit `max-width: none; max-height: none` | Hebt die Fit-Grenzen im Zoomzustand auf, sodass der Scrollcontainer den Überstand anzeigen kann. |
+| `.photo-page__viewport { width: 100%; }` | Makes the viewport use the available width of its parent. |
+| `max-height: 75vh` | Limits its height to 75% of the browser viewport so the photo remains manageable on different screen sizes. |
+| `overflow: auto` | Shows scrollbars only when needed, keeping the enlarged image accessible when it exceeds the viewport. |
+| `overscroll-behavior: contain` | Prevents scrolling at the edge of the photo container from unnecessarily chaining to an outer scroll area. |
+| `max-width: 100%; max-height: 75vh; object-fit: contain` | Keeps the fit-state image within the available width and height without cropping it. |
+| `.photo-page__image.is-zoomed` with `max-width: none; max-height: none` | Removes the fit constraints while zoomed so the scroll container can expose the overflow. |
 
-Bulma liefert weiterhin die Button-Grundgestaltung. Das Zoomverhalten selbst
-kommt aus den projektspezifischen `photo-page__...`-Regeln und dem JavaScript.
+Bulma continues to provide the button styling. The zoom behavior itself comes
+from the project-specific `photo-page__...` rules and JavaScript.
 
-## Zoomlogik
+## Zoom behavior
 
-Das Skript wird nach `DOMContentLoaded` ausgeführt. Es registriert in diesem
-Handler sowohl das bereits vorhandene Navbar-Burger-Verhalten als auch die
-Foto-Steuerung. Wenn auf einer Seite keine passenden Fotoelemente vorhanden
-sind, endet nur die Foto-Initialisierung.
+The script runs after `DOMContentLoaded`. In that handler, it registers both
+the existing navbar burger behavior and the photo controls. If a page has no
+matching photo elements, only photo initialization is skipped.
 
-Die verfügbaren Zoomstufen sind:
+The available zoom levels are:
 
 ```text
-100 %, 125 %, 150 %, 200 %, 250 %, 300 %, 400 %
+100%, 125%, 150%, 200%, 250%, 300%, 400%
 ```
 
-| Logik | Wirkung |
+| Logic | Effect |
 | --- | --- |
-| `measureFitAndRender()` | Wartet auf ein geladenes Bild, entfernt vorübergehend Zoomstile und misst die angepasste Fit-Breite. |
-| `renderZoom()` | Aktualisiert Prozentanzeige, Zoomklasse, Bildbreite und den deaktivierten Zustand der Schaltflächen. |
-| Vergrößern | Wechselt zur nächsten Stufe, höchstens bis 400 %. |
-| Verkleinern | Wechselt zur vorherigen Stufe, mindestens bis 100 %. |
-| Zurücksetzen | Setzt die Stufe auf 100 % zurück. |
-| Rückkehr zur Fit-Ansicht | Entfernt die Zoombreite und setzt die Scrollposition des Viewports auf den Anfang zurück. |
-| Bildladen und Fenstergrößenänderung | Lösen eine erneute Messung aus, damit der Zoom von der aktuellen Fit-Größe ausgeht. |
+| `measureFitAndRender()` | Waits for the image to load, temporarily removes zoom styles, and measures its fit width. |
+| `renderZoom()` | Updates the percentage, zoom class, image width, and disabled states of the controls. |
+| Zoom in | Advances to the next level, up to 400%. |
+| Zoom out | Moves to the previous level, down to 100%. |
+| Reset | Returns to 100%. |
+| Return to fit state | Removes the zoom width and resets the viewport's scroll position to the start. |
+| Image load and window resize | Trigger a new measurement so zoom is based on the current fit size. |
 
-100 % ist absichtlich die kleinste Stufe. Bei 100 % ist „−“ deaktiviert;
-„Zurücksetzen“ ist ebenfalls deaktiviert, weil die Ansicht bereits zurückgesetzt
-ist. Das ist kein Fehlerzustand.
+100% is intentionally the minimum level. At 100%, zoom out is disabled; reset is
+also disabled because the view is already reset. This is expected behavior.
 
-## Automatisierter Browser-Test
+## Automated browser test
 
-Der Test
+The test
 `PublicGalleryBrowserTests.test_photo_zoom_controls_scale_and_scroll_image`
-in `home/tests/browser/test_public_content.py` erstellt ein kleines
-Wagtail-Testsetup mit einem generierten PNG. Er prüft, dass:
+in `home/tests/browser/test_public_content.py` creates a small Wagtail test setup
+with a generated PNG. It checks that:
 
-- das Bild geladen wurde und die Steuerelemente verfügbar sind;
-- „+“ und „−“ die Anzeige zwischen 100 % und 125 % ändern;
-- die Anzeige bei 100 % nicht weiter verkleinert werden kann;
-- ein vergrößertes Bild bei 200 % horizontal und vertikal über den Viewport
-  hinausragt und im Container scrollbar ist;
-- 400 % die maximale Stufe ist und „+“ dort deaktiviert wird;
-- „Zurücksetzen“ wieder 100 % und den Scrollanfang herstellt.
+- the image loads and the controls become available;
+- zoom in and out change the displayed level between 100% and 125%;
+- the image cannot be zoomed out below 100%;
+- at 200%, the enlarged image overflows the viewport both horizontally and
+  vertically and can be scrolled inside the container;
+- 400% is the maximum level and zoom in is disabled there;
+- reset returns to 100% and restores the scroll position to the start.
 
-Der bestehende Test
+The existing test
 `PublicGalleryBrowserTests.test_gallery_index_photo_and_video_pages_render_and_navigate`
-prüft zusätzlich, dass auf einer PhotoPage ohne Foto kein Zoom-Control
-angezeigt wird.
+also verifies that a `PhotoPage` without a photo does not show zoom controls.
 
-Der Test verwendet dieselbe Playwright- und PostgreSQL-Testumgebung wie die
-anderen Website-Browsertests. Details zu Einrichtung und Testdatenbank stehen
-in `home/tests/README.md`.
+This test uses the same Playwright and PostgreSQL test environment as the other
+website browser tests. See `home/tests/README.md` for test database setup and
+execution details.
 
-## Manuelle Prüfung und Ergebnis
+## Manual verification and result
 
-Die Fotoansicht wurde im Browser sowohl über den Docker-Entwicklungsserver
-(Port 8001) als auch lokal mit Django auf Port 8002 geprüft:
+The photo viewer was checked in a browser against both the Docker development
+server (port 8001) and the local Django server (port 8002):
 
-1. Eine Foto-Detailseite mit vorhandenem Wagtail-Foto öffnen.
-2. Prüfen, dass das Bild in der Fit-Ansicht erscheint und die Anzeige `100 %`
-   lautet.
-3. „+“ betätigen und prüfen, dass die Anzeige auf `125 %` steigt.
-4. „−“ betätigen und prüfen, dass sie wieder auf `100 %` sinkt.
-5. Bei größerer Zoomstufe prüfen, dass überstehende Bildbereiche im Viewport
-   scrollbar bleiben.
-6. „Zurücksetzen“ prüfen und kontrollieren, dass die Fit-Ansicht und der
-   Scrollanfang wiederhergestellt werden.
+1. Open a photo detail page that has a Wagtail photo.
+2. Confirm that the image appears in the fit view and the level reads `100%`.
+3. Click “+” and confirm that the level changes to `125%`.
+4. Click “−” and confirm that the level returns to `100%`.
+5. At a higher zoom level, confirm that image areas outside the viewport remain
+   reachable by scrolling.
+6. Click “Reset” and confirm that the fit view and initial scroll position are
+   restored.
 
-Im lokalen Browser-Test wurde das Bild mit natürlichen Abmessungen von
-1080 × 740 Pixeln geladen; der Wechsel von 100 % auf 125 % und zurück auf 100 %
-funktionierte. Bei einem separaten Test mit 200 % war der Bildinhalt größer als
-der sichtbare Viewport und scrollbar.
+In the local browser test, the image loaded at its natural dimensions of
+1080 × 740 pixels. The change from 100% to 125% and back to 100% worked. A
+separate check at 200% confirmed that the image exceeded the visible viewport
+and was scrollable.
 
-Diese Prüfung war eine manuelle Browserprüfung. Sie ist kein Ersatz für
-automatisierte Tests in CI.
+This was a manual browser check; it does not replace automated tests in CI.
 
-## Medien und lokaler Testbetrieb
+## Media and local testing
 
-Wagtail speichert Bilddatensätze in der Datenbank, die eigentlichen Bilddateien
-liegen jedoch unter `MEDIA_ROOT`. Für die lokale Entwicklungsumgebung waren die
-Bilddatensätze vorhanden, die Mediendateien im lokalen `media/`-Ordner fehlten.
-Die Dateien wurden einmalig aus dem Docker-Medienvolume in den lokalen Ordner
-kopiert. Danach konnte der lokale Django-Server sie unabhängig vom
-Docker-Webserver ausliefern:
+Wagtail stores image records in the database, while the actual image files are
+stored under `MEDIA_ROOT`. The local development database already contained
+the image records, but the corresponding files were missing from the local
+`media/` directory. The files were copied from the Docker media volume into
+that local directory once. Afterward, the local Django server could serve them
+independently of the Docker web server:
 
 ```bash
 ./venv/bin/python manage.py runserver 127.0.0.1:8002
 ```
 
-Der lokale Testpfad war:
+The local test URL was:
 
 ```text
 http://localhost:8002/fotogalerien/oststernwarte/deutsches-museum/
 ```
 
-Die Mediendateien werden nicht in den Branch aufgenommen: Der lokale
-`media/`-Ordner ist von Git ignoriert. Wer den Branch auf einer anderen
-Entwicklungsumgebung testet, benötigt dort ebenfalls die zu den Wagtail-
-Bilddatensätzen gehörenden Mediendateien. Die Zoomänderung selbst fügt keine
-Bilddateien hinzu.
+The media files are not included in the branch: Git ignores the local
+`media/` directory. Anyone testing the branch in another development
+environment will also need the media files referenced by the Wagtail image
+records. The zoom change itself does not add image files.
 
-## Fehler, auf die wir gestoßen sind
+## Issues encountered
 
-### Internal Server Error durch ungültige Template-Syntax
+### Internal Server Error caused by invalid template syntax
 
-Eine fehlerhafte If-Zeile (`% if page.photo %}` statt `{% if page.photo %}`)
-führte dazu, dass Django das nachfolgende `{% else %}` nicht korrekt
-interpretieren konnte. Die Seite lieferte deshalb einen Internal Server Error.
-Die If-/Else-/Endif-Tags im Template müssen vollständig und korrekt geklammert
-sein.
+An invalid `if` line (`% if page.photo %}` instead of `{% if page.photo %}`)
+prevented Django from parsing the following `{% else %}` correctly. The page
+therefore returned an Internal Server Error. Template `if`/`else`/`endif` tags
+must be complete and correctly delimited.
 
-### Zoomschaltflächen blieben deaktiviert
+### Zoom controls remained disabled
 
-Die Schaltflächen starten absichtlich mit `disabled` und werden erst nach
-erfolgreicher Initialisierung aktiviert. Ein `return` außerhalb einer Funktion
-war im JavaScript unzulässig und verhinderte, dass das Skript korrekt
-ausgeführt wurde. Die Initialisierung und die frühen `return`-Anweisungen
-liegen deshalb innerhalb des `DOMContentLoaded`-Handlers. Die Navbar-
-Burgerfunktion bleibt im selben Handler erhalten.
+The controls intentionally start with `disabled` and are enabled only after
+successful initialization. A `return` outside a function was invalid
+JavaScript and prevented the script from running correctly. Initialization and
+the early `return` statements now sit inside the `DOMContentLoaded` handler.
+The navbar burger behavior remains in that same handler.
 
-### CSS-Regel traf den Zoom-Container nicht
+### CSS selector did not match the zoom container
 
-Ein fehlender Punkt vor `photo-page__zoom-controls` machte aus dem vorgesehenen
-Klassenselektor einen anderen CSS-Selektor. Korrekt ist
-`.photo-page__zoom-controls`. Dieser Fehler betraf das Styling, nicht die
-Bilddatei oder die Datenbank.
+A missing period before `photo-page__zoom-controls` made the intended class
+selector into a different CSS selector. The correct selector is
+`.photo-page__zoom-controls`. This affected styling, not the image file or
+database.
 
-### Vorhandener Entwicklungsbanner-Stil versehentlich entfernt
+### Existing development banner style was accidentally removed
 
-Beim Prüfen des SCSS-Diffs fiel auf, dass der bestehende Selektor
-`.development-banner` durch die Ergänzung der Zoomregeln entfernt worden war.
-Die Regel wurde wiederhergestellt, damit das Banner aus `base.html` weiterhin
-seine bisherige Darstellung behält.
+Reviewing the SCSS diff revealed that the existing `.development-banner`
+selector had been removed while adding the zoom rules. The rule was restored so
+the banner in `base.html` keeps its previous appearance.
 
-### Foto fehlte beim lokalen `runserver`
+### Photo missing when running local `runserver`
 
-Die lokale Datenbank enthielt die Wagtail-Bildverweise, aber die dazugehörigen
-Dateien lagen nicht im lokalen `media/`-Ordner. Das ist von einem Template-
-oder Zoomfehler zu unterscheiden: Eine Datenbankreferenz allein reicht nicht,
-wenn die Datei unter `MEDIA_ROOT` fehlt.
+The local database contained the Wagtail image references, but the associated
+files were absent from the local `media/` directory. This is distinct from a
+template or zoom issue: a database reference alone is not enough if the file is
+missing under `MEDIA_ROOT`.
 
-### Port bereits belegt
+### Port already in use
 
-„That port is already in use“ bedeutet, dass ein anderer Prozess den
-angeforderten Port belegt. Für den lokalen Test wurde Port 8002 verwendet.
-Ein solcher Portkonflikt ist unabhängig von der Fotoansicht.
+“That port is already in use” means another process is already listening on the
+requested port. Port 8002 was used for the local test. This port conflict is
+unrelated to the photo viewer.
 
-### Treebeard-Kompatibilitätshinweise
+### Treebeard compatibility warnings
 
-Beim lokalen Start wurden Treebeard-E001-Hinweise angezeigt. Sie betreffen die
-Kompatibilität eines Page-Managers und verhinderten den getesteten
-Serverstart nicht. Sie waren nicht die Ursache für den fehlenden lokalen
-Foto-Upload.
+Treebeard E001 warnings appeared during a local startup. They concern
+Page-manager compatibility and did not prevent the tested server from
+starting. They were not the cause of the missing local photo files.
 
-## Weitergabe des Branches
+## Sharing the branch
 
-Für die Fotoansicht relevant sind die Template-, SCSS- und JavaScript-
-Änderungen in der obigen Dateiliste. Die lokale Kopie des Ordners `media/` und
-die PDF-Anleitung unter `.tmp/` sind keine Voraussetzung für die Codeänderung
-und sollen nicht versehentlich als Website-Code mitgeteilt werden.
+The template, SCSS, and JavaScript changes listed above are relevant to the
+photo viewer. The local `media/` copy and the PDF guide under `.tmp/` are not
+required for the code change and should not be accidentally included as website
+code.
