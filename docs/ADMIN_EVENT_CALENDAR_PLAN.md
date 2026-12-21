@@ -131,6 +131,9 @@ Rules for archive and delete:
 - Wagtail's permanent delete is not offered for `SingleEvent` pages anywhere in the admin. How to hide it is a spike item.
 - Archive and delete need unpublish and move rights on the event. Wagtail's move rules also check the target page.
 - Archive and delete ask for confirmation in the dialog.
+- Users without publish rights (for example editors with only "Hinzufügen" and "Bearbeiten") cannot archive, delete, or unpublish directly. Their request starts the page's moderation workflow. The change applies only after a moderator approves it, and the live event stays unchanged until then. A rejected request leaves the live event unchanged. Such a user sees the request buttons only if the event has a workflow with at least one task and the event is not already locked by moderation. Otherwise the action is refused with an error.
+- The same applies to moving a live event: a non-publisher's move is saved as a revision and applied on approval. Until then the calendar shows the event at its requested date, with a dashed outline and the label "Verschiebung angefragt". Selecting it shows the original and requested times. The live event itself keeps its original date, so the public site is unchanged.
+- Pending archive, delete, unpublish, and edit requests stay at the event's current date and are labelled "Archivierung angefragt", "Löschung angefragt", "Veröffentlichung aufheben angefragt", or "Änderung angefragt".
 - An event in `Archiv` or `Mülleimer` can be restored with Wagtail's normal move action. It returns as a draft.
 
 ### Top-level pages
@@ -151,7 +154,7 @@ Wagtail's create view does not prefill fields from query parameters. Prefilling 
 
 - **Move ("Verschieben"):** the editor selects an event, clicks "Verschieben", and then clicks the target day, the same way as copy and paste. The time of day and the duration are kept, and the parent page never changes. Moving to another month works the same way. No dialog is shown. A live event asks for confirmation on the target click, because it is republished on the new day at once. The overlap check excludes the event itself, and a conflicting move is rejected with the conflicting events named. On success, `title` and `slug` are regenerated from the new start time. The change is applied as a new revision. Do not write to the database directly, because that bypasses revisions and the `save()` logic that regenerates title and slug.
 - **Copy and paste:** "Kopieren" stores the page id in the browser (`sessionStorage`). "Einfügen" on a day sends the id to the server, which calls `page.copy(to=parent, update_attrs={"start_time": ...}, keep_live=False, user=request.user)`. Copies are drafts by default. The copy keeps the source's duration and gets a title and slug regenerated from its new start time. The overlap check runs before the copy is created, so a conflicting paste creates nothing.
-- The server re-checks everything on paste or move: the source page still exists, the user can copy or move it, the target is a live `EventPage`, the user can add children there, and the new interval does not overlap another event.
+- The server re-checks everything on paste or move: the source page still exists, the user can copy or move it, the source is not locked by a moderation workflow for this user (an event awaiting approval can only be moved by its reviewers, as in Wagtail's edit view), the target is a live `EventPage`, the user can add children there, and the new interval does not overlap another event.
 
 ### Publish All
 

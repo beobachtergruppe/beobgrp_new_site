@@ -1,13 +1,23 @@
 import json
-from datetime import datetime
+from datetime import date, datetime
 from secrets import token_hex
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.test import TestCase
 from django.urls import reverse
-from wagtail.models import Page, Site
+from wagtail.models import (
+    GroupApprovalTask,
+    GroupPagePermission,
+    Page,
+    Site,
+    Workflow,
+    WorkflowPage,
+    WorkflowTask,
+)
 
+from home.event_actions import archive_event_or_request, move_event
 from home.models import EventPage, EventTypes, SingleEvent
 from home.models.events import archive_event
 from home.models.home_page import HomePage
@@ -60,6 +70,83 @@ class EventCalendarTests(TestCase):
         self.assertEqual(events[0]["start"], "2030-05-10T23:30:00+02:00")
         self.assertEqual(events[0]["end"], "2030-05-11T00:30:00+02:00")
         self.assertTrue(events[0]["canEdit"])
+
+    def setup_editor_with_moderation(self):
+        editor = get_user_model().objects.create_user(username=f"editor-{token_hex(4)}", password="x")
+        editors = Group.objects.create(name=f"Editors {token_hex(4)}")
+        editors.permissions.add(Permission.objects.get(content_type__app_label="wagtailadmin", codename="access_admin"))
+        GroupPagePermission.objects.create(group=editors, page=self.homepage, permission_type="add")
+        GroupPagePermission.objects.create(group=editors, page=self.homepage, permission_type="change")
+        editor.groups.add(editors)
+        moderators = Group.objects.create(name=f"Moderators {token_hex(4)}")
+        task = GroupApprovalTask.objects.create(name="Moderation")
+        task.groups.add(moderators)
+        workflow = Workflow.objects.create(name="Moderation")
+        WorkflowTask(workflow=workflow, task=task, sort_order=0).save()
+        WorkflowPage(workflow=workflow, page=self.homepage).save()
+        return editor, workflow
+
+    def test_feed_does_not_offer_moving_an_event_awaiting_moderation_to_editors(self):
+        editor, workflow = self.setup_editor_with_moderation()
+        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        event.save_revision(user=editor)
+        workflow.start(event, editor)
+
+        self.client.force_login(editor)
+        events = self.fetch_events("2030-05-10T00:00:00+02:00", "2030-05-11T00:00:00+02:00")
+
+        self.assertEqual([item["id"] for item in events], [event.pk])
+        self.assertTrue(events[0]["canEdit"])
+        self.assertFalse(events[0]["canMove"])
+        self.assertTrue(events[0]["awaitingModeration"])
+
+    def test_feed_offers_editors_moderated_move_unpublish_archive_and_delete_on_live_events(self):
+        editor, _ = self.setup_editor_with_moderation()
+        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        event.save_revision().publish()
+
+        self.client.force_login(editor)
+        events = self.fetch_events("2030-05-10T00:00:00+02:00", "2030-05-11T00:00:00+02:00")
+
+        self.assertEqual(len(events), 1)
+        self.assertTrue(events[0]["needsModeration"])
+        self.assertFalse(events[0]["awaitingModeration"])
+        self.assertTrue(events[0]["canMove"])
+        self.assertTrue(events[0]["canUnpublish"])
+        self.assertTrue(events[0]["canArchive"])
+
+    def test_feed_shows_a_moved_event_at_its_requested_date_while_moderation_is_pending(self):
+        editor, _ = self.setup_editor_with_moderation()
+        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        event.save_revision().publish()
+        move_event(event, date(2030, 5, 12), editor, confirmed=True)
+
+        self.client.force_login(editor)
+        old_day = self.fetch_events("2030-05-10T00:00:00+02:00", "2030-05-11T00:00:00+02:00")
+        new_day = self.fetch_events("2030-05-12T00:00:00+02:00", "2030-05-13T00:00:00+02:00")
+
+        self.assertEqual(old_day, [])
+        self.assertEqual([item["id"] for item in new_day], [event.pk])
+        self.assertEqual(new_day[0]["start"], "2030-05-12T20:00:00+02:00")
+        self.assertTrue(new_day[0]["live"])
+        self.assertTrue(new_day[0]["awaitingModeration"])
+        self.assertEqual(
+            new_day[0]["pendingRequest"],
+            {"kind": "move", "originalStart": "2030-05-10T20:00:00+02:00"},
+        )
+
+    def test_feed_marks_a_requested_archive_at_the_event_date(self):
+        editor, _ = self.setup_editor_with_moderation()
+        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        event.save_revision().publish()
+        archive_event_or_request(event, editor)
+
+        self.client.force_login(editor)
+        events = self.fetch_events("2030-05-10T00:00:00+02:00", "2030-05-11T00:00:00+02:00")
+
+        self.assertEqual([item["id"] for item in events], [event.pk])
+        self.assertEqual(events[0]["start"], "2030-05-10T20:00:00+02:00")
+        self.assertEqual(events[0]["pendingRequest"]["kind"], "archive")
 
     def test_feed_excludes_archived_events_and_events_outside_the_default_site(self):
         start = datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN)

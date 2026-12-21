@@ -2,7 +2,7 @@ import json
 from datetime import date, time, timedelta
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.template.response import TemplateResponse
 from django.urls import reverse
@@ -10,18 +10,24 @@ from django.utils.dateparse import parse_datetime
 from django.utils.timezone import is_naive, localtime, make_aware
 from django.views.decorators.http import require_POST
 from wagtail.admin.auth import require_admin_access
-from wagtail.models import Site
+from wagtail.models import Site, WorkflowState
 
-from home.event_actions import EventActionError, copy_event, create_event, move_event
+from home.event_actions import (
+    EventActionError,
+    archive_event_or_request,
+    can_request_moderation,
+    copy_event,
+    create_event,
+    delete_event_or_request,
+    move_event,
+    unpublish_event_or_request,
+)
 from home.models import EventPage
 from home.models.events import (
     DURATION_MAX_MINUTES,
     EventTypes,
-    archive_event,
     events_on_default_site,
-    move_event_to_trash,
     page_shows_event_list,
-    unpublish_event,
 )
 
 
@@ -49,29 +55,65 @@ def _parse_range_bound(value):
     return make_aware(parsed) if is_naive(parsed) else parsed
 
 
-def _calendar_event_data(event, user):
+def _calendar_view(event):
+    """The pending moderation state of an event, and the version the calendar shows.
+
+    A change waiting for moderation is shown at its requested time, so the calendar uses the latest revision.
+    """
+    state = event.workflow_states.filter(status=WorkflowState.STATUS_IN_PROGRESS).first()
+    shown = event.get_latest_revision_as_object() if state is not None else event
+    return state, shown
+
+
+def _pending_request(event, state, shown):
+    if state is None:
+        return None
+    change = getattr(state, "event_change_request", None)
+    if change is not None:
+        kind = change.action
+    elif shown.start_time != event.start_time:
+        kind = "move"
+    else:
+        kind = "edit"
+    return {"kind": kind, "originalStart": localtime(event.start_time).isoformat()}
+
+
+def _calendar_event_data(event, user, state, shown):
     permissions = event.permissions_for_user(user)
     parent_permissions = event.get_parent().specific.permissions_for_user(user)
-    end = event.start_time + timedelta(minutes=event.duration_minutes)
+    end = shown.start_time + timedelta(minutes=shown.duration_minutes)
+    locked = permissions.page_locked()
+    # Users without publish rights send these changes to moderation. Their buttons are shown only when that is possible.
+    can_request = can_request_moderation(event, user)
     return {
         "id": event.pk,
-        "title": event.title,
-        "eventTitle": event.event_title,
-        "eventType": event.event_type,
-        "start": localtime(event.start_time).isoformat(),
+        "title": shown.title,
+        "eventTitle": shown.event_title,
+        "eventType": shown.event_type,
+        "start": localtime(shown.start_time).isoformat(),
         "end": localtime(end).isoformat(),
         "live": event.live,
         "hasUnpublishedChanges": event.has_unpublished_changes,
-        "cancelled": event.cancelled,
-        "bookedOut": event.booked_out,
+        "cancelled": shown.cancelled,
+        "bookedOut": shown.booked_out,
+        "pendingRequest": _pending_request(event, state, shown),
         "editUrl": reverse("wagtailadmin_pages:edit", args=[event.pk]),
         "canEdit": permissions.can_edit(),
-        # A live event is only moved, unpublished, or archived with publish rights.
-        "canMove": permissions.can_edit() and (not event.live or permissions.can_publish()),
+        # A page locked by moderation can only be changed by its reviewers.
+        "canMove": permissions.can_edit()
+        and not locked
+        and (not event.live or permissions.can_publish() or can_request),
         "canCopy": permissions.can_copy() and parent_permissions.can_add_subpage(),
-        "canUnpublish": event.live and permissions.can_unpublish(),
-        # Archiving and deleting both move the event out of the site, so they need the same rights.
-        "canArchive": permissions.can_move() and (not event.live or permissions.can_unpublish()),
+        "canUnpublish": event.live and (permissions.can_unpublish() or can_request),
+        # Archiving and deleting both move the event out of the site. Users without publish rights can't
+        # move it to the top-level pages, so they always request it.
+        "canArchive": not locked
+        and (
+            (permissions.can_publish() and permissions.can_move() and (not event.live or permissions.can_unpublish()))
+            or can_request
+        ),
+        "needsModeration": not permissions.can_publish(),
+        "awaitingModeration": state is not None,
     }
 
 
@@ -83,22 +125,37 @@ def event_calendar_events(request):
     if range_start is None or range_end is None or range_end <= range_start:
         return HttpResponseBadRequest("Ungültiger Zeitraum.")
 
-    candidates = events_on_default_site().filter(
-        start_time__gt=range_start - timedelta(minutes=DURATION_MAX_MINUTES),
-        start_time__lt=range_end,
-    )
-    events = [
-        event
-        for event in candidates.order_by("start_time")
-        if event.start_time + timedelta(minutes=event.duration_minutes) > range_start
+    # Events with a waiting change are included wherever they are stored: the calendar shows them at the requested time.
+    pending_ids = [
+        int(object_id)
+        for object_id in WorkflowState.objects.filter(status=WorkflowState.STATUS_IN_PROGRESS).values_list(
+            "object_id", flat=True
+        )
     ]
-    return JsonResponse([_calendar_event_data(event, request.user) for event in events], safe=False)
+    candidates = events_on_default_site().filter(
+        Q(
+            start_time__gt=range_start - timedelta(minutes=DURATION_MAX_MINUTES),
+            start_time__lt=range_end,
+        )
+        | Q(pk__in=pending_ids)
+    )
+    views = []
+    for event in candidates:
+        state, shown = _calendar_view(event)
+        shown_end = shown.start_time + timedelta(minutes=shown.duration_minutes)
+        if shown.start_time < range_end and shown_end > range_start:
+            views.append((shown.start_time, event, state, shown))
+    views.sort(key=lambda view: view[0])
+    return JsonResponse(
+        [_calendar_event_data(event, request.user, state, shown) for _, event, state, shown in views],
+        safe=False,
+    )
 
 
 EVENT_ACTIONS = {
-    "unpublish": unpublish_event,
-    "archive": archive_event,
-    "delete": move_event_to_trash,
+    "unpublish": unpublish_event_or_request,
+    "archive": archive_event_or_request,
+    "delete": delete_event_or_request,
 }
 
 

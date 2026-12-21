@@ -11,6 +11,15 @@ import deLocale from "@fullcalendar/web-component/locales/de";
 
 const COPY_KEY = "eventCalendar.copiedEventId";
 const MOVE_KEY = "eventCalendar.movedEvent";
+const NOTICE_KEY = "eventCalendar.notice";
+const MODERATION_NOTICE = "Die Änderung wurde zur Moderation eingereicht. Sie wirkt erst nach Freigabe.";
+const PENDING_LABELS = {
+  move: "Verschiebung angefragt",
+  archive: "Archivierung angefragt",
+  delete: "Löschung angefragt",
+  unpublish: "Veröffentlichung aufheben angefragt",
+  edit: "Änderung angefragt",
+};
 let selectedEvent = null;
 
 const palette = new CSSStyleSheet();
@@ -47,7 +56,11 @@ if (calendarElement) {
         : props.bookedOut
           ? "color: #0055cc; text-decoration: line-through;"
           : "";
-      const suffix = props.hasUnpublishedChanges ? " (ungeprüfte Änderungen)" : "";
+      const suffix = props.pendingRequest
+        ? ` (${PENDING_LABELS[props.pendingRequest.kind] || "Änderung angefragt"})`
+        : props.hasUnpublishedChanges
+          ? " (ungeprüfte Änderungen)"
+          : "";
       return { html: `<span style="${style}">${escapeHtml(eventLabel(props))}</span>${escapeHtml(suffix)}` };
     },
     eventDidMount: (arg) => {
@@ -60,6 +73,10 @@ if (calendarElement) {
       if (!props.live) {
         arg.el.style.filter = "grayscale(1)";
         arg.el.style.opacity = "0.6";
+      }
+      // A change waiting for moderation is shown with a dashed outline at its requested time.
+      if (props.pendingRequest) {
+        arg.el.style.outline = "2px dashed #b35900";
       }
     },
     eventClick: (arg) => {
@@ -78,6 +95,7 @@ if (calendarElement) {
   };
   setupActions();
   refreshPendingBanners();
+  showStoredNotice();
 }
 
 function element(id) {
@@ -106,9 +124,26 @@ async function runAction(eventId, action, payload = {}) {
   return response.json();
 }
 
+// The page reloads after an action, so a moderation notice is kept until the next load.
+function reloadWithNotice(requested) {
+  if (requested) {
+    sessionStorage.setItem(NOTICE_KEY, MODERATION_NOTICE);
+  }
+  window.location.reload();
+}
+
+function showStoredNotice() {
+  const notice = sessionStorage.getItem(NOTICE_KEY);
+  if (notice) {
+    sessionStorage.removeItem(NOTICE_KEY);
+    showMessage(notice);
+  }
+}
+
 function runSelectedAction(action) {
+  const requested = selectedEvent.needsModeration;
   runAction(selectedEvent.id, action)
-    .then(() => window.location.reload())
+    .then(() => reloadWithNotice(requested))
     .catch((error) => showMessage(error.message));
 }
 
@@ -130,7 +165,22 @@ function selectEvent(event) {
     }[button.dataset.eventAction];
     button.hidden = !allowed;
   }
-  showMessage("");
+  showMessage(pendingMessage(props));
+}
+
+function pendingMessage(props) {
+  const pending = props.pendingRequest;
+  if (!pending) {
+    return "";
+  }
+  if (pending.kind === "move") {
+    return `Verschiebung von ${formatDateTime(pending.originalStart)} auf ${formatDateTime(props.start)} angefragt. Wartet auf Moderation.`;
+  }
+  return `${PENDING_LABELS[pending.kind] || "Änderung angefragt"}. Wartet auf Moderation.`;
+}
+
+function formatDateTime(iso) {
+  return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
 }
 
 function setupActions() {
@@ -142,12 +192,22 @@ function setupActions() {
       } else if (action === "copy") {
         startCopy();
       } else if (action === "archive") {
-        if (window.confirm("Die Veranstaltung wird archiviert und aus dem Kalender entfernt. Fortfahren?")) {
+        const question = selectedEvent.needsModeration
+          ? "Die Archivierung wird zur Moderation eingereicht und wirkt erst nach Freigabe. Fortfahren?"
+          : "Die Veranstaltung wird archiviert und aus dem Kalender entfernt. Fortfahren?";
+        if (window.confirm(question)) {
           runSelectedAction("archive");
         }
       } else if (action === "delete") {
-        if (window.confirm("Die Veranstaltung wird in den Mülleimer verschoben. Fortfahren?")) {
+        const question = selectedEvent.needsModeration
+          ? "Das Verschieben in den Mülleimer wird zur Moderation eingereicht und wirkt erst nach Freigabe. Fortfahren?"
+          : "Die Veranstaltung wird in den Mülleimer verschoben. Fortfahren?";
+        if (window.confirm(question)) {
           runSelectedAction("delete");
+        }
+      } else if (action === "unpublish" && selectedEvent.needsModeration) {
+        if (window.confirm("Die Veröffentlichung wird zur Moderation eingereicht und wirkt erst nach Freigabe. Fortfahren?")) {
+          runSelectedAction("unpublish");
         }
       } else {
         runSelectedAction(action);
@@ -240,7 +300,10 @@ function pasteCopiedEvent(dateStr) {
 
 function startMove() {
   sessionStorage.removeItem(COPY_KEY);
-  sessionStorage.setItem(MOVE_KEY, JSON.stringify({ id: selectedEvent.id, live: selectedEvent.live }));
+  sessionStorage.setItem(
+    MOVE_KEY,
+    JSON.stringify({ id: selectedEvent.id, live: selectedEvent.live, needsModeration: selectedEvent.needsModeration }),
+  );
   refreshPendingBanners();
   showMessage("");
 }
@@ -265,17 +328,21 @@ function refreshPendingBanners() {
 
 function moveToDate(dateStr) {
   const pending = JSON.parse(sessionStorage.getItem(MOVE_KEY));
-  // A live event is republished on the new day at once, so the editor confirms first.
-  if (
-    pending.live &&
-    !window.confirm("Die Veranstaltung ist veröffentlicht. Am neuen Tag wird sie sofort veröffentlicht. Fortfahren?")
-  ) {
-    return;
+  // Moving a live event changes the public site, so the editor confirms first.
+  // Without publish rights, the move is sent to moderation and applies only after approval.
+  const requested = pending.live && pending.needsModeration;
+  if (pending.live) {
+    const question = requested
+      ? "Die Veranstaltung ist veröffentlicht. Die Verschiebung wird zur Moderation eingereicht und wirkt erst nach Freigabe. Fortfahren?"
+      : "Die Veranstaltung ist veröffentlicht. Am neuen Tag wird sie sofort veröffentlicht. Fortfahren?";
+    if (!window.confirm(question)) {
+      return;
+    }
   }
   runAction(pending.id, "move", { date: dateStr, confirmed: pending.live })
     .then(() => {
       sessionStorage.removeItem(MOVE_KEY);
-      window.location.reload();
+      reloadWithNotice(requested);
     })
     .catch((error) => showMessage(error.message));
 }

@@ -13,6 +13,7 @@ from django.core.validators import MaxLengthValidator, MaxValueValidator, MinVal
 from django.db import models
 from django.db.models import TextChoices
 from django.db.models.fields import BooleanField, CharField, DateTimeField, PositiveIntegerField
+from django.dispatch import receiver
 from django.utils.dateparse import parse_datetime
 from django.utils.formats import date_format
 from django.utils.html import strip_tags
@@ -25,8 +26,9 @@ from wagtail.blocks.list_block import ListValue
 from wagtail.blocks.stream_block import StreamValue
 from wagtail.blocks.struct_block import StructBlock, StructValue
 from wagtail.fields import RichTextField, StreamField
-from wagtail.models import Page, Site
+from wagtail.models import Page, Site, WorkflowState
 from wagtail.rich_text import RichTextMaxLengthValidator
+from wagtail.signals import workflow_approved
 
 from beobgrp_site.utils.email import create_email_link
 from home.models.common import (
@@ -302,6 +304,10 @@ def _top_level_page(slug):
     return Page.get_first_root_node().get_children().get(slug=slug)
 
 
+class EventActionError(Exception):
+    """A rule prevents the requested action. The message is shown to the user."""
+
+
 def unpublish_event(event, user):
     if not event.permissions_for_user(user).can_unpublish():
         raise PermissionDenied
@@ -330,6 +336,46 @@ def archive_event(event, user):
 
 def move_event_to_trash(event, user):
     return _move_event_to_top_level(event, TRASH_PAGE_SLUG, user)
+
+
+class EventChangeRequest(models.Model):
+    """An unpublish, archive, or delete that waits for approval in the moderation workflow.
+
+    Approving the workflow state publishes the event's latest revision, and then this row's action is applied.
+    A moved event needs no row, because its new start time is part of the revision.
+    """
+
+    UNPUBLISH = "unpublish"
+    ARCHIVE = "archive"
+    DELETE = "delete"
+    ACTION_CHOICES = [
+        (UNPUBLISH, "Veröffentlichung aufheben"),
+        (ARCHIVE, "Archivieren"),
+        (DELETE, "In den Mülleimer verschieben"),
+    ]
+
+    workflow_state = models.OneToOneField(
+        "wagtailcore.WorkflowState",
+        on_delete=models.CASCADE,
+        related_name="event_change_request",
+    )
+    action = CharField(max_length=10, choices=ACTION_CHOICES)
+
+
+@receiver(workflow_approved, sender=WorkflowState)
+def apply_approved_event_change(sender, instance, user, **kwargs):
+    """Apply an approved request as the approver. Wagtail runs this inside the approval transaction,
+    so if the approver lacks the rights, the approval is rolled back as well."""
+    change = getattr(instance, "event_change_request", None)
+    if change is None:
+        return
+    event = SingleEvent.objects.get(pk=instance.object_id)
+    if change.action == EventChangeRequest.UNPUBLISH:
+        unpublish_event(event, user)
+    elif change.action == EventChangeRequest.ARCHIVE:
+        archive_event(event, user)
+    else:
+        move_event_to_trash(event, user)
 
 
 class SingleEvent(Page):
