@@ -145,6 +145,20 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
         )
         expect(highlighted.filter(has_text="Entwurf")).to_have_count(1)
 
+    def test_selecting_an_event_scrolls_so_the_actions_and_the_event_are_visible(self):
+        self.page.set_viewport_size({"width": 1280, "height": 700})
+        self.page.goto(self.live_url("/admin/kalender/"))
+        label = self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Veröffentlicht")
+        expect(label).to_be_visible(timeout=15000)
+        # Wagtail scrolls the <main> element, not the window. Scroll it so the action box, which appears above
+        # the calendar, ends up out of view when an event is selected.
+        self.page.evaluate("document.querySelector('main').scrollTop = 300")
+
+        label.click()
+
+        expect(self.page.locator("#event-calendar-actions")).to_be_in_viewport()
+        expect(label).to_be_in_viewport()
+
     def test_moving_a_draft_by_clicking_another_day_puts_it_on_that_day(self):
         target = timezone.localdate().replace(day=27 if timezone.localdate().day == 28 else 28)
         self.page.goto(self.live_url("/admin/kalender/"))

@@ -21,6 +21,7 @@ const PENDING_LABELS = {
   edit: "Änderung angefragt",
 };
 const SELECTED_SHADOW = "0 0 0 3px #ffc107, 0 0 0 5px #003366";
+const SCROLL_MARGIN = 16;
 let selectedEvent = null;
 let highlightedElements = [];
 
@@ -90,6 +91,7 @@ if (calendarElement) {
       clearHighlights();
       highlightElement(arg.el);
       selectEvent(arg.event);
+      revealSelection(arg.el);
     },
     dateClick: (arg) => {
       if (sessionStorage.getItem(MOVE_KEY)) {
@@ -122,6 +124,34 @@ function clearHighlights() {
     el.style.fontWeight = "";
   }
   highlightedElements = [];
+}
+
+// The action box sits above the calendar. Scroll its scroll container so that the box and the selected event
+// are both visible when they fit in the viewport; otherwise keep the selected event visible.
+function revealSelection(el) {
+  const box = element("event-calendar-actions");
+  const scroller = scrollParent(box);
+  const view = scroller === document.scrollingElement ? { top: 0, bottom: window.innerHeight } : scroller.getBoundingClientRect();
+  const actions = box.getBoundingClientRect();
+  const event = el.getBoundingClientRect();
+  const fits = event.bottom - actions.top <= view.bottom - view.top - 2 * SCROLL_MARGIN;
+  if (fits && actions.top >= view.top && event.bottom <= view.bottom) {
+    return;
+  }
+  const delta = fits
+    ? actions.top - view.top - SCROLL_MARGIN
+    : Math.max(0, event.bottom - view.bottom + SCROLL_MARGIN);
+  scroller.scrollBy({ top: delta, behavior: "smooth" });
+}
+
+function scrollParent(node) {
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    const { overflowY } = getComputedStyle(el);
+    if (/(auto|scroll)/.test(overflowY) && el.scrollHeight > el.clientHeight) {
+      return el;
+    }
+  }
+  return document.scrollingElement;
 }
 
 function showMessage(text) {
