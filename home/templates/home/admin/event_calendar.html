@@ -17,6 +17,7 @@
             <p><strong id="event-calendar-selected"></strong></p>
             <div class="buttons">
                 <a class="button" id="event-calendar-edit" hidden>Bearbeiten</a>
+                <button type="button" class="button" data-event-action="move" hidden>Verschieben</button>
                 <button type="button" class="button" data-event-action="copy" hidden>Kopieren</button>
                 <button type="button" class="button" data-event-action="unpublish" hidden>Veröffentlichung aufheben</button>
                 <button type="button" class="button" data-event-action="archive" hidden>Archivieren</button>
@@ -26,6 +27,10 @@
         <div id="event-calendar-paste" class="box" hidden>
             <p>Klicken Sie auf einen Tag, um die kopierte Veranstaltung dort einzufügen.</p>
             <button type="button" class="button" id="event-calendar-cancel-paste">Einfügen abbrechen</button>
+        </div>
+        <div id="event-calendar-move-pending" class="box" hidden>
+            <p>Klicken Sie auf einen Tag, um die ausgewählte Veranstaltung dorthin zu verschieben. Uhrzeit und Dauer bleiben erhalten.</p>
+            <button type="button" class="button" id="event-calendar-cancel-move">Verschieben abbrechen</button>
         </div>
         <dialog id="event-calendar-create-dialog">
             <form id="event-calendar-create-form">

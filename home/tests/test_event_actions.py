@@ -52,25 +52,35 @@ class EventActionTests(TestCase):
         revision = Revision.objects.filter(object_id=str(event.pk)).latest("created_at")
         return parse_datetime(revision.content["start_time"])
 
-    def test_move_keeps_duration_and_regenerates_title_and_slug(self):
+    def test_move_keeps_time_duration_and_parent_and_regenerates_title_and_slug(self):
         event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN), duration=90)
+        parent_id = event.get_parent().pk
 
-        moved = move_event(event, datetime(2030, 5, 12, 20, 0, tzinfo=BERLIN), self.admin)
+        moved = move_event(event, date(2030, 5, 12), self.admin)
 
         self.assertEqual(moved.start_time, datetime(2030, 5, 12, 20, 0, tzinfo=BERLIN))
         self.assertEqual(moved.duration_minutes, 90)
+        self.assertEqual(moved.get_parent().pk, parent_id)
         self.assertIn("2030-05-12 20:00", moved.title)
         self.assertIn("2030-05-12", moved.slug)
         self.assertFalse(moved.live)
 
+    def test_move_to_another_month_keeps_the_time_of_day(self):
+        event = self.make_event(datetime(2030, 5, 10, 18, 30, tzinfo=BERLIN))
+
+        moved = move_event(event, date(2030, 6, 15), self.admin)
+
+        self.assertEqual(moved.start_time, datetime(2030, 6, 15, 18, 30, tzinfo=BERLIN))
+
     def test_move_rejects_overlaps_and_allows_touching_events(self):
         self.make_event(datetime(2030, 5, 10, 10, 0, tzinfo=BERLIN))
-        event = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+        overlapping = self.make_event(datetime(2030, 5, 11, 11, 0, tzinfo=BERLIN))
+        touching = self.make_event(datetime(2030, 5, 12, 12, 0, tzinfo=BERLIN))
 
         with self.assertRaises(EventActionError):
-            move_event(event, datetime(2030, 5, 10, 11, 0, tzinfo=BERLIN), self.admin)
+            move_event(overlapping, date(2030, 5, 10), self.admin)
 
-        moved = move_event(event, datetime(2030, 5, 10, 12, 0, tzinfo=BERLIN), self.admin)
+        moved = move_event(touching, date(2030, 5, 10), self.admin)
         self.assertEqual(moved.start_time, datetime(2030, 5, 10, 12, 0, tzinfo=BERLIN))
 
     def test_moving_a_live_event_needs_confirmation_and_republishes_it(self):
@@ -78,9 +88,9 @@ class EventActionTests(TestCase):
         new_start = datetime(2030, 5, 11, 20, 0, tzinfo=BERLIN)
 
         with self.assertRaises(EventActionError):
-            move_event(event, new_start, self.admin)
+            move_event(event, date(2030, 5, 11), self.admin)
 
-        moved = move_event(event, new_start, self.admin, confirmed=True)
+        moved = move_event(event, date(2030, 5, 11), self.admin, confirmed=True)
         self.assertTrue(moved.live)
         self.assertEqual(moved.start_time, new_start)
         self.assertEqual(self.latest_revision_start(moved), new_start)
@@ -111,7 +121,7 @@ class EventActionTests(TestCase):
         user = get_user_model().objects.create_user(username=f"editor-{token_hex(4)}", password="x")
 
         with self.assertRaises(PermissionDenied):
-            move_event(event, datetime(2030, 5, 11, 20, 0, tzinfo=BERLIN), user)
+            move_event(event, date(2030, 5, 11), user)
         with self.assertRaises(PermissionDenied):
             copy_event(event, datetime(2030, 5, 11, tzinfo=BERLIN).date(), user)
 

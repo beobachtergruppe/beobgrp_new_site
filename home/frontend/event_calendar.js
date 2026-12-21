@@ -10,6 +10,7 @@ import interactionPlugin from "@fullcalendar/web-component/interaction";
 import deLocale from "@fullcalendar/web-component/locales/de";
 
 const COPY_KEY = "eventCalendar.copiedEventId";
+const MOVE_KEY = "eventCalendar.movedEvent";
 let selectedEvent = null;
 
 const palette = new CSSStyleSheet();
@@ -61,27 +62,22 @@ if (calendarElement) {
         arg.el.style.opacity = "0.6";
       }
     },
-    editable: true,
-    eventDurationEditable: false,
     eventClick: (arg) => {
       arg.jsEvent.preventDefault();
       selectEvent(arg.event);
     },
     dateClick: (arg) => {
-      if (sessionStorage.getItem(COPY_KEY)) {
+      if (sessionStorage.getItem(MOVE_KEY)) {
+        moveToDate(arg.dateStr.slice(0, 10));
+      } else if (sessionStorage.getItem(COPY_KEY)) {
         pasteCopiedEvent(arg.dateStr);
       } else {
         openCreateDialog(arg.dateStr.slice(0, 10));
       }
     },
-    eventDrop: (arg) => {
-      moveEvent(arg);
-    },
   };
   setupActions();
-  if (sessionStorage.getItem(COPY_KEY)) {
-    element("event-calendar-paste").hidden = false;
-  }
+  refreshPendingBanners();
 }
 
 function element(id) {
@@ -126,6 +122,7 @@ function selectEvent(event) {
   edit.href = props.editUrl;
   for (const button of document.querySelectorAll("[data-event-action]")) {
     const allowed = {
+      move: props.canMove,
       copy: props.canCopy,
       unpublish: props.canUnpublish,
       archive: props.canArchive,
@@ -140,10 +137,10 @@ function setupActions() {
   for (const button of document.querySelectorAll("[data-event-action]")) {
     button.addEventListener("click", () => {
       const action = button.dataset.eventAction;
-      if (action === "copy") {
-        sessionStorage.setItem(COPY_KEY, selectedEvent.id);
-        element("event-calendar-paste").hidden = false;
-        showMessage("");
+      if (action === "move") {
+        startMove();
+      } else if (action === "copy") {
+        startCopy();
       } else if (action === "archive") {
         if (window.confirm("Die Veranstaltung wird archiviert und aus dem Kalender entfernt. Fortfahren?")) {
           runSelectedAction("archive");
@@ -157,10 +154,8 @@ function setupActions() {
       }
     });
   }
-  element("event-calendar-cancel-paste").addEventListener("click", () => {
-    sessionStorage.removeItem(COPY_KEY);
-    element("event-calendar-paste").hidden = true;
-  });
+  element("event-calendar-cancel-paste").addEventListener("click", cancelPending);
+  element("event-calendar-cancel-move").addEventListener("click", cancelPending);
   element("event-calendar-create-cancel").addEventListener("click", () => {
     element("event-calendar-create-dialog").close();
   });
@@ -243,24 +238,46 @@ function pasteCopiedEvent(dateStr) {
     .catch((error) => showMessage(error.message));
 }
 
-function moveEvent(arg) {
-  const props = arg.event.extendedProps;
-  if (!props.canMove) {
-    arg.revert();
-    showMessage("Diese Veranstaltung darf nicht verschoben werden.");
+function startMove() {
+  sessionStorage.removeItem(COPY_KEY);
+  sessionStorage.setItem(MOVE_KEY, JSON.stringify({ id: selectedEvent.id, live: selectedEvent.live }));
+  refreshPendingBanners();
+  showMessage("");
+}
+
+function startCopy() {
+  sessionStorage.removeItem(MOVE_KEY);
+  sessionStorage.setItem(COPY_KEY, selectedEvent.id);
+  refreshPendingBanners();
+  showMessage("");
+}
+
+function cancelPending() {
+  sessionStorage.removeItem(COPY_KEY);
+  sessionStorage.removeItem(MOVE_KEY);
+  refreshPendingBanners();
+}
+
+function refreshPendingBanners() {
+  element("event-calendar-paste").hidden = !sessionStorage.getItem(COPY_KEY);
+  element("event-calendar-move-pending").hidden = !sessionStorage.getItem(MOVE_KEY);
+}
+
+function moveToDate(dateStr) {
+  const pending = JSON.parse(sessionStorage.getItem(MOVE_KEY));
+  // A live event is republished on the new day at once, so the editor confirms first.
+  if (
+    pending.live &&
+    !window.confirm("Die Veranstaltung ist veröffentlicht. Am neuen Tag wird sie sofort veröffentlicht. Fortfahren?")
+  ) {
     return;
   }
-  // Live events are republished at once, so the editor confirms before the public date changes.
-  if (props.live && !window.confirm("Die Veranstaltung ist veröffentlicht. Am neuen Termin sofort veröffentlichen?")) {
-    arg.revert();
-    return;
-  }
-  runAction(arg.event.id, "move", { start: arg.event.startStr, confirmed: props.live })
-    .then(() => window.location.reload())
-    .catch((error) => {
-      arg.revert();
-      showMessage(error.message);
-    });
+  runAction(pending.id, "move", { date: dateStr, confirmed: pending.live })
+    .then(() => {
+      sessionStorage.removeItem(MOVE_KEY);
+      window.location.reload();
+    })
+    .catch((error) => showMessage(error.message));
 }
 
 function eventLabel(props) {

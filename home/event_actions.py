@@ -33,10 +33,10 @@ def _same_time_on_day(start_time, day: date):
     return datetime.combine(day, local_start.time(), tzinfo=local_start.tzinfo)
 
 
-def move_event(event, start, user, *, confirmed=False):
-    """Move an event to a new start time and keep its duration.
+def move_event(event, day: date, user, *, confirmed=False):
+    """Move an event to another day, keeping its start time of day and duration. The parent page never changes.
 
-    A draft is saved directly. A live event is republished at the new time, but only
+    A draft is saved directly. A live event is republished on the new day, but only
     after the editor confirmed it, because the public site changes at once.
     """
     # Work on the stored state: the caller's instance may be older than the last publish.
@@ -50,6 +50,7 @@ def move_event(event, start, user, *, confirmed=False):
         if not confirmed:
             raise EventActionError("Die Veranstaltung ist veröffentlicht. Das Verschieben muss bestätigt werden.")
 
+    start = _same_time_on_day(event.start_time, day)
     _ensure_no_overlap(start, event.duration_minutes, exclude_pk=event.pk)
 
     event.start_time = start

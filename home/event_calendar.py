@@ -39,7 +39,11 @@ def event_calendar(request):
 
 
 def _parse_range_bound(value):
-    parsed = parse_datetime(value or "")
+    try:
+        parsed = parse_datetime(value or "")
+    except ValueError:
+        # Well-formed but impossible values, such as 31 February, raise ValueError.
+        return None
     if parsed is None:
         return None
     return make_aware(parsed) if is_naive(parsed) else parsed
@@ -117,10 +121,11 @@ def _perform_action(event, action, request):
     payload = _json_payload(request)
 
     if action == "move":
-        start = _parse_range_bound(payload.get("start"))
-        if start is None:
-            raise ValueError("Ungültiger Starttermin.")
-        move_event(event, start, request.user, confirmed=bool(payload.get("confirmed")))
+        try:
+            day = date.fromisoformat(str(payload.get("date", "")))
+        except ValueError as error:
+            raise ValueError("Ungültiges Datum.") from error
+        move_event(event, day, request.user, confirmed=bool(payload.get("confirmed")))
     elif action == "copy":
         try:
             day = date.fromisoformat(str(payload.get("date", "")))

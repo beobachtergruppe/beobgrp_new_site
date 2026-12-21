@@ -105,20 +105,37 @@ class EventCalendarTests(TestCase):
         draft = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
         self.make_event(datetime(2030, 5, 12, 19, 0, tzinfo=BERLIN))
 
-        response = self.post_action(draft, "move", {"start": "2030-05-11T20:00:00+02:00"})
+        response = self.post_action(draft, "move", {"date": "2030-05-11"})
         self.assertEqual(response.status_code, 200)
         events = self.fetch_events("2030-05-11T00:00:00+02:00", "2030-05-12T00:00:00+02:00")
         self.assertEqual([event["id"] for event in events], [draft.pk])
 
-        response = self.post_action(draft, "move", {"start": "2030-05-12T20:00:00+02:00"})
+        response = self.post_action(draft, "move", {"date": "2030-05-12"})
         self.assertEqual(response.status_code, 409)
         self.assertIn("überschneidet", json.loads(response.content)["error"])
+
+    def test_move_action_can_move_an_event_to_another_month_and_keeps_its_time(self):
+        draft = self.make_event(datetime(2030, 5, 10, 18, 30, tzinfo=BERLIN))
+        parent_id = draft.get_parent().pk
+
+        response = self.post_action(draft, "move", {"date": "2030-06-15"})
+
+        self.assertEqual(response.status_code, 200)
+        draft.refresh_from_db()
+        self.assertEqual(draft.start_time, datetime(2030, 6, 15, 18, 30, tzinfo=BERLIN))
+        self.assertEqual(draft.duration_minutes, 120)
+        self.assertEqual(draft.get_parent().pk, parent_id)
+
+    def test_move_action_rejects_impossible_dates_with_400(self):
+        draft = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
+
+        self.assertEqual(self.post_action(draft, "move", {"date": "2030-02-31"}).status_code, 400)
+        self.assertEqual(self.post_action(draft, "move", {"date": "kaputt"}).status_code, 400)
 
     def test_actions_reject_bad_input_and_only_accept_post(self):
         draft = self.make_event(datetime(2030, 5, 10, 20, 0, tzinfo=BERLIN))
 
         self.assertEqual(self.post_action(draft, "copy", {"date": "kein-datum"}).status_code, 400)
-        self.assertEqual(self.post_action(draft, "move", {"start": "kaputt"}).status_code, 400)
         self.assertEqual(self.client.get(reverse("event_calendar_action", args=[draft.pk, "move"])).status_code, 405)
         self.assertEqual(
             self.client.post(reverse("event_calendar_action", args=[draft.pk, "publish"])).status_code, 404
