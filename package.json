@@ -4,6 +4,7 @@
   "description": "This project contains the new website of https://www.beobachtergruppe.de",
   "main": "index.js",
   "scripts": {
+    "build:calendar": "esbuild home/frontend/event_calendar.js --bundle --minify --format=esm --loader:.css=text --target=es2022 --outfile=home/static/js/event_calendar.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
@@ -18,9 +19,12 @@
   },
   "homepage": "https://github.com/beobachtergruppe/beobgrp_new_site#readme",
   "dependencies": {
-    "bulma": "1.0.4"
+    "@fullcalendar/web-component": "^7.2.0",
+    "bulma": "1.0.4",
+    "temporal-polyfill": "^1.0.9"
   },
   "devDependencies": {
+    "esbuild": "^0.25.12",
     "sass": "1.99.0"
   }
 }
