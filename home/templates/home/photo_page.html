@@ -9,6 +9,11 @@
 
 {% block content %}
 
+<a class="photo-page__back-link"
+   href="{% pageurl page.get_parent %}"
+   aria-label="Zurück zur Galerieübersicht">
+    <img class="icon-inline" src="{% static 'icons/up.svg' %}" alt="">
+</a>
     <div class="row is-flex is-align-items-center is-justify-content-space-between">
         {% if previous %}
             <a href="{% pageurl previous %}">
@@ -25,11 +30,25 @@
     
     <figure class="media-container">
         {% if page.photo %}
-            {% image page.photo original class="is-fluid" %}
+        <div class="photo-page__zoom-controls buttons are-small"
+             role="group" aria-label="Foto-Zoom">
+            <button class="button" type="button" data-photo-zoom="out"
+                    aria-label="Foto verkleinern" disabled>−</button>
+            <span data-photo-zoom-level aria-live="polite">100 %</span>
+            <button class="button" type="button" data-photo-zoom="in"
+                    aria-label="Foto vergrößern" disabled>+</button>
+            <button class="button" type="button" data-photo-zoom="reset" disabled>
+                Zurücksetzen
+            </button>
+        </div>
+
+        <div class="photo-page__viewport" tabindex="0"
+             role="region" aria-label="Foto; bei Vergrößerung scrollbar">
+            {% image page.photo original class="photo-page__image" alt=page.title %}
+        </div>
         {% else %}
             <p>Kein Foto verfügbar</p>
         {% endif %}
-        
         <figcaption>
             {{ page.description|richtext }}
             <p>Autor: {{ page.author }}</p>

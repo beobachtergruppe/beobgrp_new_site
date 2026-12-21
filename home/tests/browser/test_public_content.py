@@ -1,8 +1,12 @@
 from datetime import date, timedelta
+from io import BytesIO
 from secrets import token_hex
 
+from django.core.files.base import ContentFile
 from django.utils import timezone
+from PIL import Image as PillowImage
 from playwright.sync_api import expect
+from wagtail.images.models import Image as WagtailImage
 
 from home.models import (
     EventPage,
@@ -160,6 +164,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
 
         self.page.get_by_role("link", name="Orion Nebula").click()
         expect(self.page.get_by_text("Kein Foto verfügbar")).to_be_visible()
+        expect(self.page.locator(".photo-page__zoom-controls")).to_have_count(0)
         expect(self.page.get_by_text("Test photographer")).to_be_visible()
         expect(self.page.get_by_text("Test observatory")).to_be_visible()
         self.assertIn(photo_url, self.page.url)
@@ -169,3 +174,98 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         expect(self.page.get_by_text("Kein Medien verfügbar")).to_be_visible()
         expect(self.page.get_by_text("Test videographer")).to_be_visible()
         self.assertIn(video_url, self.page.url)
+
+    def test_photo_zoom_controls_scale_and_scroll_image(self):
+        homepage = self.create_homepage()
+        image_buffer = BytesIO()
+        PillowImage.new("RGB", (1800, 1400), color=(30, 90, 160)).save(
+            image_buffer,
+            format="PNG",
+        )
+        wagtail_image = WagtailImage.objects.create(
+            title="Zoom test image",
+            file=ContentFile(image_buffer.getvalue(), name="zoom-test.png"),
+        )
+
+        gallery_index = self.publish_page(
+            homepage,
+            GalleryIndexPage(
+                title="Zoom test archive",
+                slug=f"zoom-test-archive-{token_hex(4)}",
+                description="<p>Zoom test archive.</p>",
+            ),
+        )
+        gallery = self.publish_page(
+            gallery_index,
+            GalleryPage(
+                title="Zoom test gallery",
+                slug=f"zoom-test-gallery-{token_hex(4)}",
+                description="<p>Zoom test gallery.</p>",
+            ),
+        )
+
+        photo = self.publish_page(
+            gallery,
+            PhotoPage(
+                title="Zoom test photo",
+                slug=f"zoom-test-photo-{token_hex(4)}",
+                photo=wagtail_image,
+                date=date.today(),
+            ),
+        )
+
+        photo_url = photo.url
+        self.start_browser()
+        response = self.page.goto(self.live_url(photo_url))
+        if response is None:
+            self.fail("The browser navigation did not receive a response.")
+        self.assertEqual(response.status, 200)
+
+        zoom_in = self.page.get_by_role("button", name="Foto vergrößern")
+
+        zoom_in = self.page.get_by_role("button", name="Foto vergrößern")
+        zoom_out = self.page.get_by_role("button", name="Foto verkleinern")
+        reset = self.page.get_by_role("button", name="Zurücksetzen")
+        level = self.page.locator("[data-photo-zoom-level]")
+        viewport = self.page.locator(".photo-page__viewport")
+        image = self.page.locator(".photo-page__image")
+
+        expect(zoom_in).to_be_enabled()
+        expect(zoom_out).to_be_disabled()
+        expect(level).to_have_text("100 %")
+        self.assertGreater(image.evaluate("(element) => element.naturalWidth"), 0)
+
+        zoom_in.click()
+        expect(level).to_have_text("125 %")
+        expect(zoom_out).to_be_enabled()
+        expect(reset).to_be_enabled()
+
+        zoom_out.click()
+        expect(level).to_have_text("100 %")
+        expect(zoom_out).to_be_disabled()
+        expect(reset).to_be_disabled()
+
+        for _ in range(3):
+            zoom_in.click()
+        expect(level).to_have_text("200 %")
+        dimensions = viewport.evaluate(
+            "(element) => ({"
+            "clientWidth: element.clientWidth,"
+            "clientHeight: element.clientHeight,"
+            "scrollWidth: element.scrollWidth,"
+            "scrollHeight: element.scrollHeight"
+            "})"
+        )
+        self.assertGreater(dimensions["scrollWidth"], dimensions["clientWidth"])
+        self.assertGreater(dimensions["scrollHeight"], dimensions["clientHeight"])
+
+        for _ in range(3):
+            zoom_in.click()
+        expect(level).to_have_text("400 %")
+        expect(zoom_in).to_be_disabled()
+
+        viewport.evaluate("(element) => element.scrollTo({left: 100, top: 100})")
+        self.assertGreater(viewport.evaluate("(element) => element.scrollTop"), 0)
+        reset.click()
+        expect(level).to_have_text("100 %")
+        self.assertEqual(viewport.evaluate("(element) => element.scrollTop"), 0)
