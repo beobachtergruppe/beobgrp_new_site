@@ -123,6 +123,28 @@ class AdminCalendarBrowserTests(WebsiteBrowserTestCase):
 
         expect(self.page).to_have_url(re.compile(r"/admin/pages/\d+/edit/"), timeout=15000)
 
+    def test_clicking_an_event_highlights_only_that_event_across_month_changes(self):
+        self.page.goto(self.live_url("/admin/kalender/"))
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Veröffentlicht")).to_be_visible(
+            timeout=15000
+        )
+        highlighted = self.page.locator("full-calendar [style*='box-shadow']")
+
+        self.page.get_by_text("Beobachtungsabend: Veröffentlicht").click()
+        expect(highlighted).to_have_count(1)
+        expect(highlighted.filter(has_text="Veröffentlicht")).to_have_count(1)
+
+        self.page.get_by_text("Beobachtungsabend: Entwurf").click()
+        expect(highlighted).to_have_count(1)
+        expect(highlighted.filter(has_text="Entwurf")).to_have_count(1)
+
+        self.page.get_by_role("button", name="Nächster Monat").click()
+        self.page.get_by_role("button", name="Vorheriger Monat").click()
+        expect(self.page.locator("full-calendar").get_by_text("Beobachtungsabend: Entwurf")).to_be_visible(
+            timeout=15000
+        )
+        expect(highlighted.filter(has_text="Entwurf")).to_have_count(1)
+
     def test_moving_a_draft_by_clicking_another_day_puts_it_on_that_day(self):
         target = timezone.localdate().replace(day=27 if timezone.localdate().day == 28 else 28)
         self.page.goto(self.live_url("/admin/kalender/"))

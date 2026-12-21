@@ -20,7 +20,9 @@ const PENDING_LABELS = {
   unpublish: "Veröffentlichung aufheben angefragt",
   edit: "Änderung angefragt",
 };
+const SELECTED_SHADOW = "0 0 0 3px #ffc107, 0 0 0 5px #003366";
 let selectedEvent = null;
+let highlightedElements = [];
 
 const palette = new CSSStyleSheet();
 palette.replaceSync(classicPaletteCss);
@@ -78,9 +80,15 @@ if (calendarElement) {
       if (props.pendingRequest) {
         arg.el.style.outline = "2px dashed #b35900";
       }
+      // Re-mounted elements (e.g. after changing month) keep the highlight of the selected event.
+      if (selectedEvent && arg.event.id === selectedEvent.id) {
+        highlightElement(arg.el);
+      }
     },
     eventClick: (arg) => {
       arg.jsEvent.preventDefault();
+      clearHighlights();
+      highlightElement(arg.el);
       selectEvent(arg.event);
     },
     dateClick: (arg) => {
@@ -100,6 +108,20 @@ if (calendarElement) {
 
 function element(id) {
   return document.getElementById(id);
+}
+
+function highlightElement(el) {
+  el.style.boxShadow = SELECTED_SHADOW;
+  el.style.fontWeight = "bold";
+  highlightedElements.push(el);
+}
+
+function clearHighlights() {
+  for (const el of highlightedElements) {
+    el.style.boxShadow = "";
+    el.style.fontWeight = "";
+  }
+  highlightedElements = [];
 }
 
 function showMessage(text) {
