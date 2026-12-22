@@ -9,7 +9,17 @@
 
 {% block content %}
 <section>
-    <h1>{{ page.title }}</h1>
+    <header class="gallery-page__header">
+        <h1>{{ page.title }}</h1>
+        {% if page.get_parent %}
+            <a class="gallery-page__parent-link"
+               href="{% pageurl page.get_parent %}"
+               aria-label="Zurück zur Fotoübersicht"
+               title="Zurück zur Fotoübersicht">
+                <img src="{% static 'icons/up.svg' %}" alt="">
+            </a>
+        {% endif %}
+    </header>
     {{ page.description|richtext }}
     <hr/>
     <div class="columns is-multiline">

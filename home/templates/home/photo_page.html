@@ -9,37 +9,44 @@
 
 {% block content %}
 
-<a class="photo-page__back-link"
-   href="{% pageurl page.get_parent %}"
-   aria-label="Zurück zur Galerieübersicht">
-    <img class="icon-inline" src="{% static 'icons/up.svg' %}" alt="">
-</a>
-    <div class="row is-flex is-align-items-center is-justify-content-space-between">
-        {% if previous %}
-            <a href="{% pageurl previous %}">
-                <img class="icon-inline" src="{% static 'icons/left.svg' %}" alt="Left Arrow"/>
-            </a>
-        {% endif %}
-        <h2>{{ page.title }}</h2>
-        {% if next %}
-            <a href="{% pageurl next %}">
-                <img class="icon-inline" src="{% static 'icons/right.svg' %}" alt="Right Arrow"/>
-            </a>
-        {% endif %}
-    </div>
+<h2 class="photo-page__title">{{ page.title }}</h2>
     
     <figure class="media-container">
         {% if page.photo %}
-        <div class="photo-page__zoom-controls buttons are-small"
-             role="group" aria-label="Foto-Zoom">
-            <button class="button" type="button" data-photo-zoom="out"
-                    aria-label="Foto verkleinern" disabled>−</button>
-            <span data-photo-zoom-level aria-live="polite">100 %</span>
-            <button class="button" type="button" data-photo-zoom="in"
-                    aria-label="Foto vergrößern" disabled>+</button>
-            <button class="button" type="button" data-photo-zoom="reset" disabled>
-                Zurücksetzen
-            </button>
+        <div class="photo-page__toolbar">
+            <nav class="photo-page__navigation" aria-label="Fotonavigation">
+                {% if previous %}
+                    <a href="{% pageurl previous %}"
+                       aria-label="Vorheriges Foto" title="Vorheriges Foto">
+                        <img class="icon-inline" src="{% static 'icons/left.svg' %}" alt="">
+                    </a>
+                {% endif %}
+                {% if next %}
+                    <a href="{% pageurl next %}"
+                       aria-label="Nächstes Foto" title="Nächstes Foto">
+                        <img class="icon-inline" src="{% static 'icons/right.svg' %}" alt="">
+                    </a>
+                {% endif %}
+            </nav>
+            <div class="photo-page__zoom-controls buttons are-small"
+                 role="group" aria-label="Foto-Zoom">
+                <button class="button" type="button" data-photo-zoom="out"
+                        aria-label="Foto verkleinern" disabled>−</button>
+                <span data-photo-zoom-level aria-live="polite">100 %</span>
+                <button class="button" type="button" data-photo-zoom="in"
+                        aria-label="Foto vergrößern" disabled>+</button>
+                <button class="button" type="button" data-photo-zoom="reset" disabled>
+                    Zurücksetzen
+                </button>
+            </div>
+            {% if page.get_parent %}
+                <a class="photo-page__parent-link"
+                   href="{% pageurl page.get_parent %}"
+                   aria-label="Zurück zur Galerieübersicht"
+                   title="Zurück zur Galerieübersicht">
+                    <img class="icon-inline" src="{% static 'icons/up.svg' %}" alt="">
+                </a>
+            {% endif %}
         </div>
 
         <div class="photo-page__viewport" tabindex="0"

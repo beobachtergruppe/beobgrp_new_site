@@ -631,10 +631,64 @@ $title-bottom-padding: 0.2em;
 // Wagtail-rendered images (which have explicit pixel dimensions and thus
 // scale down via Bulma's global max-width:100%). Without width:100% a small
 // GIF renders at its native size instead of filling the column.
-.photo-page__back-link {
+.photo-page__title {
+  text-align: center;
+}
+
+.photo-page__toolbar {
   display: flex;
-  width: fit-content;
-  margin: 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  flex-wrap: nowrap;
+}
+
+.photo-page__navigation {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+
+  a {
+    display: flex;
+    align-items: center;
+  }
+}
+
+.photo-page__parent-link {
+  display: flex;
+  align-items: center;
+}
+
+.media-container .photo-page__navigation img,
+.media-container .photo-page__parent-link img {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.gallery-page__header {
+  position: relative;
+  text-align: left;
+
+  h1 {
+    margin: 0;
+  }
+}
+
+.gallery-page__parent-link {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+
+  img {
+    display: block;
+    width: 1.25rem;
+    height: 1.25rem;
+    filter: brightness(0) invert(1);
+  }
 }
 
 .gallery-index-card__content {
@@ -657,9 +711,11 @@ $title-bottom-padding: 0.2em;
   }
 }
 
-.photo-page__zoom-controls {
+.photo-page__toolbar .photo-page__zoom-controls {
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
+  margin-bottom: 0;
 }
 
 .photo-page__zoom-controls [data-photo-zoom-level] {

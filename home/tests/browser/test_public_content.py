@@ -110,6 +110,129 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         created_page.save_revision().publish()
         return created_page
 
+    def test_gallery_navigation_and_icons_work_across_page_levels(self):
+        homepage = self.create_homepage()
+        gallery_index = self.publish_page(
+            homepage,
+            GalleryIndexPage(
+                title="Icon test archive",
+                slug=f"icon-test-archive-{token_hex(4)}",
+                description="<p>Archive for navigation icon tests.</p>",
+            ),
+        )
+        gallery = self.publish_page(
+            gallery_index,
+            GalleryPage(
+                title="Icon test gallery",
+                slug=f"icon-test-gallery-{token_hex(4)}",
+                description="<p>Gallery for navigation icon tests.</p>",
+            ),
+        )
+        image_buffer = BytesIO()
+        PillowImage.new("RGB", (32, 32), color=(30, 90, 160)).save(
+            image_buffer,
+            format="PNG",
+        )
+        wagtail_image = WagtailImage.objects.create(
+            title="Icon test photo",
+            file=ContentFile(image_buffer.getvalue(), name="icon-test-photo.png"),
+        )
+        oldest_photo = self.publish_page(
+            gallery,
+            PhotoPage(
+                title="Oldest icon test photo",
+                slug=f"oldest-icon-photo-{token_hex(4)}",
+                photo=wagtail_image,
+                date=date.today() - timedelta(days=2),
+            ),
+        )
+        video = self.publish_page(
+            gallery,
+            VideoPage(
+                title="Icon test video",
+                slug=f"icon-test-video-{token_hex(4)}",
+                date=date.today() - timedelta(days=1),
+            ),
+        )
+        newest_photo = self.publish_page(
+            gallery,
+            PhotoPage(
+                title="Newest icon test photo",
+                slug=f"newest-icon-photo-{token_hex(4)}",
+                photo=wagtail_image,
+                date=date.today(),
+            ),
+        )
+        homepage_url = homepage.url
+        gallery_index_url = gallery_index.url
+        gallery_url = gallery.url
+
+        self.start_browser()
+        self.page.goto(self.live_url(gallery_index_url))
+        index_up = self.page.locator(".gallery-page__parent-link")
+        expect(index_up).to_be_visible()
+        self.assertTrue(index_up.get_attribute("href"))
+        index_icon = index_up.locator("img")
+        self.assertTrue(index_icon.get_attribute("src").endswith("/up.svg"))
+        self.assertGreater(index_icon.evaluate("(element) => element.naturalWidth"), 0)
+        index_up.click()
+        self.assertEqual(self.page.url, self.live_url(homepage_url))
+
+        self.page.goto(self.live_url(gallery_index_url))
+        self.page.get_by_role("link", name=gallery.title).click()
+        gallery_up = self.page.locator(".gallery-page__parent-link")
+        expect(gallery_up).to_be_visible()
+        self.assertTrue(gallery_up.get_attribute("href").endswith(f"{gallery_index.slug}/"))
+        gallery_icon = gallery_up.locator("img")
+        self.assertTrue(gallery_icon.get_attribute("src").endswith("/up.svg"))
+        self.assertGreater(gallery_icon.evaluate("(element) => element.naturalWidth"), 0)
+        gallery_up.click()
+        self.assertEqual(self.page.url, self.live_url(gallery_index_url))
+        self.page.goto(self.live_url(gallery_url))
+
+        play_icon = self.page.locator('img[alt="Video"]')
+        expect(play_icon).to_be_visible()
+        self.assertTrue(play_icon.get_attribute("src").endswith("/play.svg"))
+        self.assertGreater(play_icon.evaluate("(element) => element.naturalWidth"), 0)
+
+        self.page.get_by_role("link", name=newest_photo.title).click()
+        photo_up = self.page.get_by_role("link", name="Zurück zur Galerieübersicht")
+        expect(photo_up).to_be_visible()
+        self.assertTrue(photo_up.get_attribute("href").endswith(f"{gallery.slug}/"))
+        self.assertGreater(photo_up.locator("img").evaluate("(element) => element.naturalWidth"), 0)
+        for icon_name, icon_file, destination in (
+            ("Vorheriges Foto", "left.svg", oldest_photo),
+            ("Nächstes Foto", "right.svg", video),
+        ):
+            link = self.page.get_by_role("link", name=icon_name)
+            expect(link).to_be_visible()
+            expect(link).to_have_attribute("title", icon_name)
+            icon = link.locator("img")
+            self.assertTrue(icon.get_attribute("src").endswith(f"/{icon_file}"))
+            self.assertGreater(icon.evaluate("(element) => element.naturalWidth"), 0)
+            self.assertTrue(link.get_attribute("href").endswith(f"{destination.slug}/"))
+
+        self.page.get_by_role("link", name="Nächstes Foto").click()
+        self.assertIn(video.slug, self.page.url)
+        video_previous = self.page.locator(".row a:has(img[src$='left.svg'])")
+        video_next = self.page.locator(".row a:has(img[src$='right.svg'])")
+        for icon_link, destination in (
+            (video_previous, newest_photo),
+            (video_next, oldest_photo),
+        ):
+            expect(icon_link).to_be_visible()
+            self.assertTrue(icon_link.get_attribute("href").endswith(f"{destination.slug}/"))
+            icon = icon_link.locator("img")
+            self.assertGreater(icon.evaluate("(element) => element.naturalWidth"), 0)
+        video_previous.click()
+        self.assertIn(newest_photo.slug, self.page.url)
+        self.page.get_by_role("link", name="Nächstes Foto").click()
+        self.assertIn(video.slug, self.page.url)
+        video_next.click()
+        self.assertIn(oldest_photo.slug, self.page.url)
+        photo_up.click()
+        self.assertIn(gallery.slug, self.page.url)
+
     def test_gallery_index_photo_and_video_pages_render_and_navigate(self):
         homepage = self.create_homepage()
         gallery_index = self.publish_page(
@@ -229,6 +352,40 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         viewport = self.page.locator(".photo-page__viewport")
         image = self.page.locator(".photo-page__image")
 
+        toolbar = self.page.locator(".photo-page__toolbar")
+        expect(toolbar.locator(".photo-page__navigation a")).to_have_count(0)
+        back_link = toolbar.get_by_role("link", name="Zurück zur Galerieübersicht")
+        expect(back_link).to_be_visible()
+        expect(back_link).to_have_attribute("title", "Zurück zur Galerieübersicht")
+        self.assertEqual(
+            back_link.locator("img").evaluate("(element) => getComputedStyle(element).width"),
+            "20px",
+        )
+        self.assertEqual(
+            self.page.locator(".photo-page__title").evaluate(
+                "(element) => getComputedStyle(element).textAlign"
+            ),
+            "center",
+        )
+        self.assertTrue(
+            toolbar.locator(".photo-page__zoom-controls").evaluate(
+                "(zoom) => Boolean(zoom.compareDocumentPosition("
+                "zoom.parentElement.querySelector('.photo-page__parent-link')) & 4)"
+            ),
+        )
+        self.assertLessEqual(
+            toolbar.evaluate(
+                "(toolbar) => {"
+                "const zoom = toolbar.querySelector('.photo-page__zoom-controls')"
+                ".getBoundingClientRect();"
+                "const parent = toolbar.querySelector('.photo-page__parent-link')"
+                ".getBoundingClientRect();"
+                "return Math.abs((zoom.top + zoom.bottom) / 2 - "
+                "(parent.top + parent.bottom) / 2);"
+                "}"
+            ),
+            1,
+        )
         expect(zoom_in).to_be_enabled()
         expect(zoom_out).to_be_disabled()
         expect(level).to_have_text("100 %")
@@ -268,3 +425,59 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         reset.click()
         expect(level).to_have_text("100 %")
         self.assertEqual(viewport.evaluate("(element) => element.scrollTop"), 0)
+
+        response = self.page.goto(self.live_url(gallery.url))
+        if response is None:
+            self.fail("The browser navigation did not receive a response.")
+        self.assertEqual(response.status, 200)
+        overview_link = self.page.get_by_role("link", name="Zurück zur Fotoübersicht")
+        expect(overview_link).to_be_visible()
+        expect(overview_link).to_have_attribute("title", "Zurück zur Fotoübersicht")
+        self.assertTrue(overview_link.get_attribute("href").endswith(f"{gallery_index.slug}/"))
+        self.assertEqual(
+            self.page.locator(".gallery-page__header h1").evaluate(
+                "(element) => getComputedStyle(element).textAlign"
+            ),
+            "left",
+        )
+        self.assertLessEqual(
+            self.page.evaluate(
+                "() => {"
+                "const arrow = document.querySelector('.gallery-page__parent-link')"
+                ".getBoundingClientRect();"
+                "const title = document.querySelector('.gallery-page__header h1')"
+                ".getBoundingClientRect();"
+                "return Math.abs((arrow.top + arrow.bottom) / 2 - "
+                "(title.top + title.bottom) / 2);"
+                "}"
+            ),
+            1,
+        )
+
+        response = self.page.goto(self.live_url(gallery_index.url))
+        if response is None:
+            self.fail("The browser navigation did not receive a response.")
+        self.assertEqual(response.status, 200)
+        higher_level_link = self.page.get_by_role(
+            "link",
+            name="Zurück zur übergeordneten Seite",
+        )
+        expect(higher_level_link).to_be_visible()
+        expect(higher_level_link).to_have_attribute("title", "Zurück zur übergeordneten Seite")
+        self.assertGreater(
+            higher_level_link.locator("img").evaluate("(element) => element.naturalWidth"),
+            0,
+        )
+        self.assertLessEqual(
+            self.page.evaluate(
+                "() => {"
+                "const arrow = document.querySelector('.gallery-page__parent-link')"
+                ".getBoundingClientRect();"
+                "const title = document.querySelector('.gallery-page__header h1')"
+                ".getBoundingClientRect();"
+                "return Math.abs((arrow.top + arrow.bottom) / 2 - "
+                "(title.top + title.bottom) / 2);"
+                "}"
+            ),
+            1,
+        )
