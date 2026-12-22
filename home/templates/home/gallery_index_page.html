@@ -9,7 +9,17 @@
 
 {% block content %}
 <section>
-    <h1>{{ page.title }}</h1>
+    <header class="gallery-page__header">
+        <h1>{{ page.title }}</h1>
+        {% if page.get_parent %}
+            <a class="gallery-page__parent-link"
+               href="{% pageurl page.get_parent %}"
+               aria-label="Zurück zur übergeordneten Seite"
+               title="Zurück zur übergeordneten Seite">
+                <img src="{% static 'icons/up.svg' %}" alt="">
+            </a>
+        {% endif %}
+    </header>
     {{ page.description|richtext }}
     <hr/>
     <div class="columns is-multiline">
@@ -20,7 +30,8 @@
                         <div class="card-image">
                             {% image gallery_page.cover_image original class="is-fullwidth" %}
                         </div>
-                        <div class="card-content">
+                        <div class="card-content gallery-index-card__content">
+
                             <p>{{ gallery_page.title }}</p>
                         </div>
                     </div>
