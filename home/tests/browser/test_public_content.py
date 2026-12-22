@@ -5,7 +5,7 @@ from secrets import token_hex
 from django.core.files.base import ContentFile
 from django.utils import timezone
 from PIL import Image as PillowImage
-from playwright.sync_api import expect
+from playwright.sync_api import Locator, expect
 from wagtail.images.models import Image as WagtailImage
 
 from home.models import (
@@ -110,6 +110,12 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         created_page.save_revision().publish()
         return created_page
 
+    def assert_attribute_endswith(self, element: Locator, attribute: str, suffix: str) -> None:
+        value = element.get_attribute(attribute)
+        if value is None:
+            raise AssertionError(f"Expected the {attribute!r} attribute to be set.")
+        self.assertTrue(value.endswith(suffix))
+
     def test_gallery_navigation_and_icons_work_across_page_levels(self):
         homepage = self.create_homepage()
         gallery_index = self.publish_page(
@@ -173,7 +179,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         expect(index_up).to_be_visible()
         self.assertTrue(index_up.get_attribute("href"))
         index_icon = index_up.locator("img")
-        self.assertTrue(index_icon.get_attribute("src").endswith("/up.svg"))
+        self.assert_attribute_endswith(index_icon, "src", "/up.svg")
         self.assertGreater(index_icon.evaluate("(element) => element.naturalWidth"), 0)
         index_up.click()
         self.assertEqual(self.page.url, self.live_url(homepage_url))
@@ -182,9 +188,9 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         self.page.get_by_role("link", name=gallery.title).click()
         gallery_up = self.page.locator(".gallery-page__parent-link")
         expect(gallery_up).to_be_visible()
-        self.assertTrue(gallery_up.get_attribute("href").endswith(f"{gallery_index.slug}/"))
+        self.assert_attribute_endswith(gallery_up, "href", f"{gallery_index.slug}/")
         gallery_icon = gallery_up.locator("img")
-        self.assertTrue(gallery_icon.get_attribute("src").endswith("/up.svg"))
+        self.assert_attribute_endswith(gallery_icon, "src", "/up.svg")
         self.assertGreater(gallery_icon.evaluate("(element) => element.naturalWidth"), 0)
         gallery_up.click()
         self.assertEqual(self.page.url, self.live_url(gallery_index_url))
@@ -192,13 +198,13 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
 
         play_icon = self.page.locator('img[alt="Video"]')
         expect(play_icon).to_be_visible()
-        self.assertTrue(play_icon.get_attribute("src").endswith("/play.svg"))
+        self.assert_attribute_endswith(play_icon, "src", "/play.svg")
         self.assertGreater(play_icon.evaluate("(element) => element.naturalWidth"), 0)
 
         self.page.get_by_role("link", name=newest_photo.title).click()
         photo_up = self.page.get_by_role("link", name="Zurück zur Galerieübersicht")
         expect(photo_up).to_be_visible()
-        self.assertTrue(photo_up.get_attribute("href").endswith(f"{gallery.slug}/"))
+        self.assert_attribute_endswith(photo_up, "href", f"{gallery.slug}/")
         self.assertGreater(photo_up.locator("img").evaluate("(element) => element.naturalWidth"), 0)
         for icon_name, icon_file, destination in (
             ("Vorheriges Foto", "left.svg", oldest_photo),
@@ -208,9 +214,9 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
             expect(link).to_be_visible()
             expect(link).to_have_attribute("title", icon_name)
             icon = link.locator("img")
-            self.assertTrue(icon.get_attribute("src").endswith(f"/{icon_file}"))
+            self.assert_attribute_endswith(icon, "src", f"/{icon_file}")
             self.assertGreater(icon.evaluate("(element) => element.naturalWidth"), 0)
-            self.assertTrue(link.get_attribute("href").endswith(f"{destination.slug}/"))
+            self.assert_attribute_endswith(link, "href", f"{destination.slug}/")
 
         self.page.get_by_role("link", name="Nächstes Foto").click()
         self.assertIn(video.slug, self.page.url)
@@ -221,7 +227,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
             (video_next, oldest_photo),
         ):
             expect(icon_link).to_be_visible()
-            self.assertTrue(icon_link.get_attribute("href").endswith(f"{destination.slug}/"))
+            self.assert_attribute_endswith(icon_link, "href", f"{destination.slug}/")
             icon = icon_link.locator("img")
             self.assertGreater(icon.evaluate("(element) => element.naturalWidth"), 0)
         video_previous.click()
@@ -431,7 +437,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         overview_link = self.page.get_by_role("link", name="Zurück zur Fotoübersicht")
         expect(overview_link).to_be_visible()
         expect(overview_link).to_have_attribute("title", "Zurück zur Fotoübersicht")
-        self.assertTrue(overview_link.get_attribute("href").endswith(f"{gallery_index.slug}/"))
+        self.assert_attribute_endswith(overview_link, "href", f"{gallery_index.slug}/")
         self.assertEqual(
             self.page.locator(".gallery-page__header h1").evaluate("(element) => getComputedStyle(element).textAlign"),
             "left",
