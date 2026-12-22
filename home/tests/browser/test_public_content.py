@@ -362,9 +362,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
             "20px",
         )
         self.assertEqual(
-            self.page.locator(".photo-page__title").evaluate(
-                "(element) => getComputedStyle(element).textAlign"
-            ),
+            self.page.locator(".photo-page__title").evaluate("(element) => getComputedStyle(element).textAlign"),
             "center",
         )
         self.assertTrue(
@@ -435,9 +433,7 @@ class PublicGalleryBrowserTests(WebsiteBrowserTestCase):
         expect(overview_link).to_have_attribute("title", "Zurück zur Fotoübersicht")
         self.assertTrue(overview_link.get_attribute("href").endswith(f"{gallery_index.slug}/"))
         self.assertEqual(
-            self.page.locator(".gallery-page__header h1").evaluate(
-                "(element) => getComputedStyle(element).textAlign"
-            ),
+            self.page.locator(".gallery-page__header h1").evaluate("(element) => getComputedStyle(element).textAlign"),
             "left",
         )
         self.assertLessEqual(
