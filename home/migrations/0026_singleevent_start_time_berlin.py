@@ -93,7 +93,7 @@ def _backwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("home", "0025_singleevent_length_limits"),
+        ("home", "0026_alter_eventpage_sidebar_icon_and_more"),
         ("wagtailcore", "0098_apitoken"),
         ("contenttypes", "0002_remove_content_type_name"),
     ]
