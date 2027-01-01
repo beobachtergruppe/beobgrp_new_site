@@ -464,6 +464,79 @@ $title-bottom-padding: 0.2em;
   }
 }
 
+@media screen and (max-width: $navbar-burger-breakpoint) {
+  .navbar-menu .navbar-item {
+    font-size: 1rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .navbar-menu .nav-submenu-toggle {
+    font-size: 1.25rem;
+  }
+}
+
+.nav-menu-group {
+  position: relative;
+  display: block;
+  padding: 0;
+}
+
+.nav-menu-heading {
+  display: flex;
+  align-items: center;
+}
+
+.nav-menu-heading > .navbar-item {
+  flex: 1;
+}
+
+.nav-submenu-toggle {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0.5rem 1rem;
+}
+
+.nav-submenu {
+  display: none;
+}
+
+.nav-menu-group.is-open .nav-submenu {
+  display: block;
+}
+
+.nav-submenu .navbar-item {
+  display: block;
+  white-space: normal;
+}
+
+@media screen and (min-width: ($navbar-burger-breakpoint + 1px)) {
+  .nav-submenu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    min-width: 14rem;
+    z-index: 30;
+    background: $navbar-background-color;
+  }
+}
+
+@media screen and (max-width: $navbar-burger-breakpoint) {
+  .nav-menu-group,
+  .nav-menu-heading {
+    width: 100%;
+  }
+
+  .nav-submenu {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    padding-left: 1rem;
+  }
+}
+
 .column,
 .content-column,
 .aside-column {

@@ -3,6 +3,7 @@ from io import BytesIO
 from secrets import token_hex
 
 from django.core.files.base import ContentFile
+from django.test import override_settings
 from django.utils import timezone
 from PIL import Image as PillowImage
 from playwright.sync_api import Locator, expect
@@ -13,11 +14,59 @@ from home.models import (
     EventTypes,
     GalleryIndexPage,
     GalleryPage,
+    HomePage,
     PhotoPage,
     SingleEvent,
     VideoPage,
 )
 from home.tests.browser.base import WebsiteBrowserTestCase
+
+
+class PublicNavigationBrowserTests(WebsiteBrowserTestCase):
+    @override_settings(DEBUG=True)
+    def test_submenu_toggle_works_on_desktop_and_mobile(self):
+        homepage = self.create_homepage()
+        menu_page = homepage.add_child(
+            instance=HomePage(
+                title="Test menu",
+                slug=f"test-menu-{token_hex(4)}",
+                show_in_menus=True,
+            )
+        )
+        menu_page.save_revision().publish()
+        child_page = menu_page.add_child(
+            instance=HomePage(
+                title="Test submenu page",
+                slug=f"test-submenu-{token_hex(4)}",
+                show_in_menus=True,
+            )
+        )
+        child_page.save_revision().publish()
+        menu_url = menu_page.url
+
+        self.start_browser()
+        self.page.goto(self.live_url(menu_url))
+
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+        submenu = menu_group.locator(".nav-submenu")
+        toggle = menu_group.locator(".nav-submenu-toggle")
+        expect(submenu).to_be_hidden()
+        toggle.click()
+        expect(submenu).to_be_visible()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        toggle.click()
+        expect(submenu).to_be_hidden()
+
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.reload()
+        self.page.get_by_role("button", name="menu").click()
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+        submenu = menu_group.locator(".nav-submenu")
+        toggle = menu_group.locator(".nav-submenu-toggle")
+        expect(submenu).to_be_hidden()
+        toggle.click()
+        expect(submenu).to_be_visible()
+        expect(menu_group.get_by_role("link", name="Test submenu page")).to_be_visible()
 
 
 class PublicEventBrowserTests(WebsiteBrowserTestCase):

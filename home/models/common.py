@@ -662,6 +662,7 @@ class SidebarPromotionMixin(models.Model):
         FieldPanel("slug"),
         FieldPanel("seo_title"),
         FieldPanel("search_description"),
+        FieldPanel("show_in_menus", heading="Im Menü anzeigen"),
         FieldPanel("show_in_sidebar", heading="Im Seitenbalken anzeigen"),
         FieldPanel(
             "show_sidebar_on_mobile",

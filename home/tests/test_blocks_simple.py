@@ -223,6 +223,16 @@ class BlogListBlockTests(TestCase):
                     {field.name for field in page_model._meta.get_fields()},
                 )
 
+    def test_custom_page_types_expose_show_in_menus_in_promote_tab(self):
+        page_models = (HomePage, EventPage, GalleryIndexPage, GalleryPage)
+
+        for page_model in page_models:
+            with self.subTest(page_model=page_model.__name__):
+                self.assertIn(
+                    "show_in_menus",
+                    {getattr(panel, "field_name", None) for panel in page_model.promote_panels},
+                )
+
     def test_is_available_in_homepage_and_multi_column_streams(self):
         body_block = HomePage._meta.get_field("body").stream_block
         multi_column = body_block.child_blocks["multi_column"]

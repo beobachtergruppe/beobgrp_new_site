@@ -9,6 +9,16 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    document.querySelectorAll(".nav-submenu-toggle").forEach((toggle) => {
+        toggle.addEventListener("click", () => {
+            const group = toggle.closest(".nav-menu-group");
+            if (!group) {
+                return;
+            }
+            const isOpen = group.classList.toggle("is-open");
+            toggle.setAttribute("aria-expanded", String(isOpen));
+        });
+    });
     const controls = document.querySelector(".photo-page__zoom-controls");
     const viewport = document.querySelector(".photo-page__viewport");
     const image = viewport
