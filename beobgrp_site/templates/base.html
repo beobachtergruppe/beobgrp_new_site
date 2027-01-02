@@ -50,7 +50,11 @@
             <!-- Navbar menu (hidden on mobile by default) -->
             <div id="navMenu" class="navbar-menu">
                 <div class="navbar-start">
-                    <a class="navbar-item" href="{% pageurl site_root %}">Home</a>
+                    <div class="navbar-item nav-menu-group">
+                        <div class="nav-menu-heading">
+                            <a class="navbar-item" href="{% pageurl site_root %}">Home</a>
+                        </div>
+                    </div>
                     {% for menuitem in site_root.get_children.live.in_menu %}
                     {% with submenu_items=menuitem.get_children.live.in_menu %}
                     <div class="navbar-item nav-menu-group">
@@ -62,7 +66,7 @@
                             <button class="nav-submenu-toggle" type="button" aria-expanded="false"
                                 aria-controls="submenu-{{ menuitem.id }}"
                                 aria-label="Untermenü öffnen: {{ menuitem.title }}">
-                                <span aria-hidden="true">⌄</span>
+                                <span class="nav-submenu-chevron" aria-hidden="true"></span>
                             </button>
                             {% endif %}
                         </div>

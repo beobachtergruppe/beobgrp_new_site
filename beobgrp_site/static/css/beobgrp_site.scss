@@ -491,12 +491,29 @@ $title-bottom-padding: 0.2em;
   flex: 1;
 }
 
+.nav-menu-heading:has(> .nav-submenu-toggle) > .navbar-item {
+  padding-right: 0;
+}
+
 .nav-submenu-toggle {
   color: inherit;
   background: transparent;
   border: 0;
   cursor: pointer;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0.25rem 0.5rem 0.4rem;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.nav-submenu-chevron {
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  vertical-align: middle;
+  // Shifts the rotated square so its visible V is centered.
+  transform: translateY(-0.08em) rotate(45deg);
 }
 
 .nav-submenu {
