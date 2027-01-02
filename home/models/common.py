@@ -625,6 +625,8 @@ class SidebarPromotionMixin(models.Model):
     Adds fields to control whether a page appears in the sidebar and how it's displayed.
     """
 
+    show_in_menus_default = True
+
     show_in_sidebar = models.BooleanField(
         default=False,
         help_text="Wenn aktiviert, wird diese Seite mit einem Link im Seitenbalken angezeigt.",
