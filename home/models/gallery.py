@@ -28,6 +28,8 @@ class PhotoPage(CommonContextMixin, Page):
     A gallery page for displaying static photos.
     """
 
+    show_in_menus_default = True
+
     # Keep the old ForeignKey for backward compatibility with Wagtail Image library
     photo: models.ForeignKey = models.ForeignKey(
         "wagtailimages.Image",
@@ -89,6 +91,8 @@ class VideoPage(CommonContextMixin, Page):
     """
     A gallery page for displaying animated GIFs and videos.
     """
+
+    show_in_menus_default = True
 
     MEDIA_TYPE_CHOICES = [
         ("gif", "Animiertes GIF"),

@@ -379,6 +379,8 @@ def apply_approved_event_change(sender, instance, user, **kwargs):
 
 
 class SingleEvent(Page):
+    show_in_menus_default = True
+
     start_time: DateTimeField = DateTimeField()
     event_type: CharField = CharField(choices=EventTypes.choices)
     event_title: CharField = CharField(

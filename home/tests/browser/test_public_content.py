@@ -3,6 +3,8 @@ from io import BytesIO
 from secrets import token_hex
 
 from django.core.files.base import ContentFile
+from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
 from PIL import Image as PillowImage
 from playwright.sync_api import Locator, expect
@@ -13,11 +15,165 @@ from home.models import (
     EventTypes,
     GalleryIndexPage,
     GalleryPage,
+    HomePage,
     PhotoPage,
     SingleEvent,
     VideoPage,
 )
 from home.tests.browser.base import WebsiteBrowserTestCase
+
+
+class PublicNavigationBrowserTests(WebsiteBrowserTestCase):
+    @override_settings(DEBUG=True)
+    def test_submenu_toggle_works_on_desktop_and_mobile(self):
+        homepage = self.create_homepage()
+        menu_page = homepage.add_child(
+            instance=HomePage(
+                title="Test menu",
+                slug=f"test-menu-{token_hex(4)}",
+                show_in_menus=True,
+            )
+        )
+        menu_page.save_revision().publish()
+        child_page = menu_page.add_child(
+            instance=HomePage(
+                title="Test submenu page",
+                slug=f"test-submenu-{token_hex(4)}",
+                show_in_menus=True,
+            )
+        )
+        child_page.save_revision().publish()
+        menu_url = menu_page.url
+
+        self.start_browser()
+        self.page.goto(self.live_url(menu_url))
+
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+        submenu = menu_group.locator(".nav-submenu")
+        toggle = menu_group.locator(".nav-submenu-toggle")
+        expect(submenu).to_be_hidden()
+        toggle.click()
+        expect(submenu).to_be_visible()
+        expect(toggle).to_have_attribute("aria-expanded", "true")
+        toggle.click()
+        expect(submenu).to_be_hidden()
+
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.reload()
+        self.page.get_by_role("button", name="menu").click()
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+        submenu = menu_group.locator(".nav-submenu")
+        toggle = menu_group.locator(".nav-submenu-toggle")
+        expect(submenu).to_be_hidden()
+        toggle.click()
+        expect(submenu).to_be_visible()
+        expect(menu_group.get_by_role("link", name="Test submenu page")).to_be_visible()
+
+    def create_menu_page(self, homepage, title, child_titles):
+        menu_page = homepage.add_child(
+            instance=HomePage(
+                title=title,
+                slug=f"menu-{token_hex(4)}",
+                show_in_menus=True,
+            )
+        )
+        menu_page.save_revision().publish()
+        children = []
+        for child_title in child_titles:
+            child_page = menu_page.add_child(
+                instance=HomePage(
+                    title=child_title,
+                    slug=f"child-{token_hex(4)}",
+                    show_in_menus=True,
+                )
+            )
+            child_page.save_revision().publish()
+            children.append(child_page)
+        return menu_page, children
+
+    @override_settings(DEBUG=True)
+    def test_clicking_a_submenu_item_opens_that_page(self):
+        homepage = self.create_homepage()
+        menu_page, (child_page,) = self.create_menu_page(homepage, "Test menu", ["Test submenu page"])
+        menu_url = menu_page.url
+        child_url = child_page.url
+        self.start_browser()
+        self.page.goto(self.live_url(menu_url))
+
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+        menu_group.locator(".nav-submenu-toggle").click()
+        menu_group.get_by_role("link", name="Test submenu page").click()
+
+        expect(self.page).to_have_url(self.live_url(child_url))
+
+    @override_settings(DEBUG=True)
+    def test_opening_one_submenu_closes_the_other(self):
+        homepage = self.create_homepage()
+        alpha_page, _ = self.create_menu_page(homepage, "Alpha menu", ["Alpha child"])
+        self.create_menu_page(homepage, "Beta menu", ["Beta child"])
+        alpha_url = alpha_page.url
+        self.start_browser()
+        self.page.goto(self.live_url(alpha_url))
+
+        alpha_group = self.page.locator(".nav-menu-group").filter(has_text="Alpha menu")
+        beta_group = self.page.locator(".nav-menu-group").filter(has_text="Beta menu")
+        alpha_toggle = alpha_group.locator(".nav-submenu-toggle")
+        beta_toggle = beta_group.locator(".nav-submenu-toggle")
+        alpha_toggle.click()
+        expect(alpha_group.locator(".nav-submenu")).to_be_visible()
+        beta_toggle.click()
+
+        expect(beta_group.locator(".nav-submenu")).to_be_visible()
+        expect(alpha_group.locator(".nav-submenu")).to_be_hidden()
+        expect(alpha_toggle).to_have_attribute("aria-expanded", "false")
+        expect(beta_toggle).to_have_attribute("aria-expanded", "true")
+
+    def remove_page_in_admin(self, page, url_name, confirm_selector):
+        self.page.goto(self.live_server_url + reverse(url_name, args=(page.pk,)))
+        with self.page.expect_navigation():
+            self.page.locator(confirm_selector).click()
+
+    @override_settings(DEBUG=True)
+    def test_unpublished_submenu_page_disappears_from_the_menu(self):
+        homepage = self.create_homepage()
+        menu_page, (_, removed_page) = self.create_menu_page(homepage, "Test menu", ["Kept page", "Removed page"])
+        menu_url = menu_page.url
+        admin = self.create_admin_user()
+        self.start_browser()
+        self.login(admin.username)
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+
+        self.page.goto(self.live_url(menu_url))
+        menu_group.locator(".nav-submenu-toggle").click()
+        expect(menu_group.get_by_role("link", name="Removed page")).to_be_visible()
+
+        self.remove_page_in_admin(removed_page, "wagtailadmin_pages:unpublish", "main form button[type='submit']")
+
+        self.page.goto(self.live_url(menu_url))
+        menu_group.locator(".nav-submenu-toggle").click()
+        expect(menu_group.get_by_role("link", name="Removed page")).to_have_count(0)
+        expect(menu_group.get_by_role("link", name="Kept page")).to_be_visible()
+
+    @override_settings(DEBUG=True)
+    def test_deleted_submenu_page_disappears_from_the_menu(self):
+        homepage = self.create_homepage()
+        menu_page, (_, removed_page) = self.create_menu_page(homepage, "Test menu", ["Kept page", "Removed page"])
+        menu_url = menu_page.url
+        admin = self.create_admin_user()
+        self.start_browser()
+        self.login(admin.username)
+        menu_group = self.page.locator(".nav-menu-group").filter(has_text="Test menu")
+
+        self.page.goto(self.live_url(menu_url))
+        menu_group.locator(".nav-submenu-toggle").click()
+        expect(menu_group.get_by_role("link", name="Removed page")).to_be_visible()
+
+        self.remove_page_in_admin(removed_page, "wagtailadmin_pages:delete", "main form input[type='submit'].serious")
+
+        self.page.goto(self.live_url(menu_url))
+        menu_group.locator(".nav-submenu-toggle").click()
+        expect(menu_group.get_by_role("link", name="Removed page")).to_have_count(0)
+        expect(menu_group.get_by_role("link", name="Kept page")).to_be_visible()
 
 
 class PublicEventBrowserTests(WebsiteBrowserTestCase):

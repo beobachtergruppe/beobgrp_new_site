@@ -9,6 +9,23 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
+    document.querySelectorAll(".nav-submenu-toggle").forEach((toggle) => {
+        toggle.addEventListener("click", () => {
+            const group = toggle.closest(".nav-menu-group");
+            if (!group) {
+                return;
+            }
+            const willOpen = !group.classList.contains("is-open");
+            document.querySelectorAll(".nav-menu-group.is-open").forEach((openGroup) => {
+                openGroup.classList.remove("is-open");
+                openGroup.querySelector(".nav-submenu-toggle")?.setAttribute("aria-expanded", "false");
+            });
+            if (willOpen) {
+                group.classList.add("is-open");
+                toggle.setAttribute("aria-expanded", "true");
+            }
+        });
+    });
     const controls = document.querySelector(".photo-page__zoom-controls");
     const viewport = document.querySelector(".photo-page__viewport");
     const image = viewport
