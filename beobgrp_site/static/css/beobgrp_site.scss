@@ -15,6 +15,7 @@ $header-color: #ede9cb;
 // Navbar
 $navbar-background-color: #333;
 $navbar-item-color: white;
+$submenu-border-color: #d3d3d3;
 
 // *** IMPORTANT: Define your breakpoints
 // This is the *desktop* breakpoint where the burger menu kicks in.
@@ -479,6 +480,7 @@ $title-bottom-padding: 0.2em;
 .nav-menu-group {
   position: relative;
   display: block;
+  align-self: flex-start; // Stops the navbar from stretching the group beyond its heading
   padding: 0;
 }
 
@@ -536,7 +538,13 @@ $title-bottom-padding: 0.2em;
     left: 0;
     min-width: 14rem;
     z-index: 30;
+    margin-top: 0.25rem;
     background: $navbar-background-color;
+    border: 1px solid $submenu-border-color;
+  }
+
+  .nav-submenu .navbar-item + .navbar-item {
+    border-top: 1px solid $submenu-border-color;
   }
 }
 
